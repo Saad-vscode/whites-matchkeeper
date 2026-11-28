@@ -1,6 +1,6 @@
 # Crease 2.0 development roadmap
 
-Date: 28 November 2026. Status: **Phase 1 implemented and validated; awaiting review. Phases 2–14 are plans only.**
+Date: 28 November 2026. Status: **Phase 1 committed at bd7e1a8. Phase 2A implemented and validated; awaiting review; Phase 2B and later work not started.**
 
 Companion: [architecture](./CREASE_2_ARCHITECTURE.md). Evidence: [existing audit](../CREASE_CODEBASE_AUDIT.md). The roadmap preserves existing UI/domain behavior and introduces independently testable adapters. It is not authorization to deploy, install dependencies or apply migrations during this documentation task.
 
@@ -339,3 +339,69 @@ The tracked application diff is limited to the scorer hook (11 insertions, 14 de
 This is a transport seam, not a local-first backend. Permission/global-setting calls and the existing derivation module still depend on the current application architecture. The adapter retains the existing RPC JSON-to-snapshot assertion rather than introducing runtime validation. Queue/retry limitations from the audit remain intentionally unchanged. Tests exercise lost responses using a simulated accepted snapshot; live Supabase network-failure testing was not performed. Phase 2 extraction, new storage, authority transfer and new runtimes require separate review/authorization.
 
 **Next step:** review Phase 1 and its validation. If accepted, scope a small Phase 2 extraction of pure match types/derivation, with unchanged Cloud Mode behavior and parity tests. Stop here until review.
+
+## 9. Phase 2A implementation record
+
+Scope: pure match types and derivation only, based on checkpoint bd7e1a8 on feature/local-first. Earlier Phase 1 review instructions above are historical. No commit or push is part of this phase.
+
+### Extraction and compatibility
+
+Created:
+- [match-types.ts](../src/lib/cricket/match-types.ts): MatchJson, MatchRow, LiveState and Derived. The record intentionally retains the exact existing persisted field names, nullable fields and administrative metadata to avoid data transformations or a widespread consumer migration. The generated schema remains separate; a compile-time equality assertion checks structural drift. This duplicated storage shape is deliberate and must be maintained when generated types change.
+- [match-derivation.ts](../src/lib/cricket/match-derivation.ts): getLive, configOf, battingSide, teamName, teamPlayers and derive. Function bodies are unchanged from the checkpoint.
+- [match-domain-cases.ts](../src/lib/cricket/match-domain-cases.ts): shared test-only scenarios with explicit expected results and a complete match fixture; never imported by application code.
+- [match-derivation.test.ts](../src/lib/cricket/match-derivation.test.ts): 14 scenarios in jsdom.
+- [match-domain.node.test.ts](../src/lib/cricket/match-domain.node.test.ts): runs those same 14 assertion bodies in a separate Node process and checks the transitive source dependency graph, including type imports.
+
+Modified:
+- [match.ts](../src/lib/cricket/match.ts): compatibility re-exports plus the existing realtime React hook. Consumers retain their imports. The hook body is unchanged.
+- [match-stage.ts](../src/lib/cricket/match-stage.ts): changes only its JSON type import to the pure type module; this removes the last generated-database dependency in the derivation graph.
+- This roadmap: implementation, validation and deferred risks.
+
+Before: consumers imported a mixed React/Supabase/realtime module containing derivation and a generated MatchRow alias. Derivation used the engine and a stage helper with a generated JSON type import.
+
+After: existing consumers use the same facade; pure callers can directly import derivation/types. The pure graph consists only of match-derivation, match-types, match-stage and engine. Dependencies point toward the engine, with no circular imports. React, database mappings, storage and transport remain outside this graph. Existing type-only imports in offline scoring remain valid through the facade; no consumer migration was needed.
+
+The engine, scoring transport, Supabase adapter, operation IDs/revisions, queue ordering, localStorage format, synchronization timing, authentication, permissions, realtime behavior and UI are unchanged. No tournament aggregation, repository contracts or new runtime was introduced. Supabase remains the only production scoring adapter.
+
+### Validation evidence
+
+- Focused tests: 16 passing top-level tests, including 14 jsdom scenarios, one real Node subprocess running the same 14 scenarios, and one dependency-boundary test. Scenarios cover empty/normal innings, boundaries, wides/no-balls, configurable over lengths, wicket caps, last-man batting, chase completion, defended totals, ties, Super Overs, deciding toss, cancelled matches and toss selection.
+- The type equality assertion is checked by TypeScript; ordinary Vitest does not type-check it. No diagnostics occur in the new files.
+- A read-only comparison against git show bd7e1a8 confirmed exact extracted function bodies and realtime hook body, normalizing only line endings. Rules were neither rewritten nor fixed.
+- First full application run: 390 passed across 63 files (374 checkpoint tests plus 16 new tests). Database integration: 24/24 passed using isolated PGlite, with no production database access. Combined: 414 passing top-level tests. Node's internal 14 assertions are not counted again in that total.
+- TypeScript --noEmit: the same seven baseline diagnostics and no new diagnostics. These remain in scheduled-match-editor (missing RPC typing), tournament-actions and platform-settings (nullable strings), tournament-form test and tournament-fixtures (incomplete generated-record fixture shapes). These unrelated files were not edited.
+- The first Node-environment test attempt failed before test collection because the shared test setup references window. The final test executes pure modules in a Node subprocess instead; the shared setup and Vitest configuration remain unchanged. The subprocess uses existing TypeScript transpilation and an assertion bridge, without installing dependencies or mocking browser globals.
+- Runtime coverage is Node plus jsdom, not a real mobile browser, Electron, IndexedDB or local PostgreSQL integration. No broader browser/runtime parity claim is made.
+
+### Deferred technical debt (not fixed in Phase 2A)
+
+1. Five-second repeated synchronization attempts remain, without bounded backoff/circuit breaking.
+2. Requests still lack bounded timeouts.
+3. navigator.onLine remains an imperfect connectivity signal.
+4. Runtime snapshot validation remains assertions/partial checks rather than a validated protocol boundary.
+5. Potential stale in-flight responses during scoring hook lifecycle changes require separate review.
+6. Recovery and synchronization concurrency require explicit serialization/cancellation design.
+7. localStorage persistence, quotas, failure handling and multi-tab limitations remain.
+8. Cloud-dependent permission/account/feature checks can still impede local operation during outages.
+9. Structural record compatibility requires keeping the independent domain record and generated schema aligned; the added type assertion detects drift but does not validate network JSON.
+
+These are architectural risks, not evidence of any particular production outage cause.
+
+### Recommended Phase 2B scope
+
+After review, extract only pure scoring operation/snapshot/draft types and deterministic replay from the browser persistence module, keeping localStorage adapters, queue timing and transport behavior unchanged. Add replay/undo/conflict compatibility and dependency-boundary tests before considering repository contracts. No IndexedDB, desktop packaging, database changes or authority protocol implementation yet. Phase 2B has not begun.
+
+### Final command results and change summary
+
+- npm test: PASS, 390 tests / 63 files, exit 0 (final run 68.00 seconds).
+- npm run test:fixtures:db: PASS, 24 tests, exit 0, isolated PGlite.
+- npm run build: PASS, exit 0; Nitro Cloudflare-module production output and PWA worker generated, final precache 74 entries. No deployment occurred.
+- git diff --check: PASS. Normal Git LF/CRLF conversion notices only.
+- node node_modules/typescript/bin/tsc --noEmit: exit 1, seven documented baseline diagnostics, zero new diagnostics.
+
+Windows used npm.cmd. Initial PowerShell redirection surfaced stderr warnings as NativeCommandError despite successful runner output; final application/build commands used cmd redirection and explicitly returned exit 0. Existing localStorage experimental, Vite/plugin and Nitro warnings remain; no configuration was changed to hide them.
+
+Diff scope: five new domain/test files, two existing source files modified, and this roadmap updated. No existing tests were removed or assertions weakened. Existing audit/output/tmp files remain intact. No package/lockfile, UI, authentication, schema/migration, deployment configuration, release branch, commit or push changes. Rollback is limited to removing this phase's added modules/tests and restoring its facade/type-import changes from bd7e1a8; no data rollback is required. Do not remove unrelated untracked files.
+
+**Phase 2A complete; stop for review.**

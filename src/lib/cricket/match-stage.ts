@@ -1,4 +1,4 @@
-import type { Json } from "@/integrations/supabase/types";
+import type { MatchJson as Json } from "./match-types";
 
 export const otherMatchTypes = [
   "Match",
