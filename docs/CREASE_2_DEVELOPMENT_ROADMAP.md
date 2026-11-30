@@ -1,6 +1,6 @@
 # Crease 2.0 development roadmap
 
-Date: 29 November 2026. Status: **Phase 2A committed at 7553533. Phase 2B implemented and validated; awaiting review. Later phases not started.**
+Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C validation is recorded in section 11. Phase 2 overall remains incomplete. Phase 3 has not started.**
 
 Companion: [architecture](./CREASE_2_ARCHITECTURE.md). Evidence: [existing audit](../CREASE_CODEBASE_AUDIT.md). The roadmap preserves existing UI/domain behavior and introduces independently testable adapters. It is not authorization to deploy, install dependencies or apply migrations during this documentation task.
 
@@ -48,7 +48,7 @@ Each numbered phase should be split into pull-request-sized increments. “Rollb
 
 ### Phase 1 — Minimal scoring transport seam (recommended first implementation)
 
-**Status:** completed; see section 8 for actual files, tests, build results and limitations. No Phase 2 work started.
+**Status:** completed; see section 8 for historical implementation results. Phase 2A and Phase 2B are committed; subsequent Phase 2 work is recorded below.
 
 **Scope:** define a narrow injectable scoring transport for `readSnapshot` and `applyOperation`, with the current Supabase calls as the sole production implementation. Keep current operation/snapshot types, RPC arguments, queue order, permissions and errors unchanged. Do not introduce modes or move persistence yet.
 
@@ -291,7 +291,7 @@ Release only after:
 
 The originally recommended first task, **Phase 1 only**, is now implemented: a narrow scoring transport interface plus a Supabase adapter around the existing `scoring_snapshot` and `apply_score_operation` calls in [use-scoring.ts](../src/lib/cricket/use-scoring.ts), with behavior-preserving contract tests. LocalStorage, UI, auth, RPC payloads, database and build configuration remain unchanged.
 
-This creates the first replaceable boundary for Mobile/Desktop without requiring a new runtime, dependency or migration. Review this change before authorizing any Phase 2 work. IndexedDB, Electron, PostgreSQL and Redis implementation has not begun.
+This created the first replaceable boundary for Mobile/Desktop without requiring a new runtime, dependency or migration. The original review gate has been completed; see sections 9–11 for subsequent authorized work. IndexedDB, Electron, PostgreSQL and Redis implementation has not begun.
 
 ## 8. Phase 1 implementation record
 
@@ -390,7 +390,7 @@ These are architectural risks, not evidence of any particular production outage 
 
 ### Recommended Phase 2B scope
 
-After review, extract only pure scoring operation/snapshot/draft types and deterministic replay from the browser persistence module, keeping localStorage adapters, queue timing and transport behavior unchanged. Add replay/undo/conflict compatibility and dependency-boundary tests before considering repository contracts. No IndexedDB, desktop packaging, database changes or authority protocol implementation yet. Phase 2B has not begun.
+Historical recommendation, now completed at 72e7926: extract only pure scoring operation/snapshot/draft types and deterministic replay from the browser persistence module, keeping localStorage adapters, queue timing and transport behavior unchanged. Add replay/undo/conflict compatibility and dependency-boundary tests before considering repository contracts. No IndexedDB, desktop packaging, database changes or authority protocol implementation was included.
 
 ### Final command results and change summary
 
@@ -407,6 +407,8 @@ Diff scope: five new domain/test files, two existing source files modified, and 
 **Phase 2A complete; stop for review.**
 
 ## 10. Phase 2B implementation record
+
+Status reconciliation: this implementation and its review are complete and committed at 72e7926. The no-commit statements, pre-commit rollback guidance and stop-for-review instructions below describe the original implementation task, not the current checkpoint.
 
 Checkpoint verified before edits: feature/local-first at **7553533**, containing reviewed/committed Phase 1 and Phase 2A. Working tree had only unrelated untracked audit, output and tmp files. Checkpoint baseline: 390 application tests plus 24 database tests (414 total), seven known TypeScript diagnostics.
 
@@ -458,3 +460,61 @@ Rollback before commit: restore only this phase's offline facade changes from 75
 Recommended next increment, subject to separate authorization: define a narrow test/contract plan for the next domain boundary and inventory remaining browser/transport coupling. Do not begin repository contracts, authority protocols, storage adapters or Phase 3 automatically. **Stop after Phase 2B for review.**
 
 Final comparison: an in-memory TypeScript compiler check against 7553533 confirmed identical diagnostics (file, position, code and message): seven baseline errors, zero new. Normalized source comparisons also confirmed that replay and persistence function bodies are unchanged from that checkpoint. Final working-tree verification retained only the documented Phase 2B changes and unrelated pre-existing untracked files.
+
+## 11. Phase 2C — Standings dependency isolation
+
+Status: **implemented and validated; awaiting architectural review. Phase 2 overall remains incomplete.** No Phase 3 work has begun.
+
+### Pre-edit checkpoint and baseline
+
+Verified branch feature/local-first and HEAD 72e7926. The working tree initially contained only unrelated untracked CREASE_CODEBASE_AUDIT.md, output/ and tmp/; these were preserved.
+
+Before editing, npm.cmd test passed 400 tests across 64 files (90.61 seconds), and npm.cmd run test:fixtures:db passed 24 isolated PGlite tests: 424 checkpoint tests. The pre-edit TypeScript check returned the documented seven diagnostics. No unexpected checkpoint difference was found.
+
+### Changes and boundaries
+
+- [tournament.ts](../src/lib/cricket/tournament.ts): replaced the mixed match facade import with direct imports from match-derivation and match-types. The entire production change is two import lines replacing one. Calculation bodies, exports, signatures, sorting and consumer imports are unchanged.
+- [tournament-domain.test.ts](../src/lib/cricket/tournament-domain.test.ts): added 16 tests covering explicit numerical expectations, checkpoint differential parity, Node/jsdom consistency and transitive dependency isolation.
+- This roadmap: reconciled outdated Phase 2B review wording with committed checkpoint 72e7926 and recorded this increment.
+
+Before: tournament -> match facade -> React/Supabase plus pure derivation.
+
+After: tournament -> match-derivation -> engine/match-stage; type dependencies -> match-types -> engine. The complete five-module graph is acyclic and contains no framework, generated database, browser, persistence or transport dependency. Existing consumers still import tournament without changes.
+
+### Parity evidence and acceptance
+
+All Phase 2C acceptance criteria passed:
+
+1. Eight explicit outcome scenarios cover defended totals, completed chases, incomplete innings, missing toss, regulation ties, pending Super Overs, Super Over winners and deciding toss winners.
+2. All-out NRR uses the full quota; chase NRR uses actual legal balls. Mixed four/six-ball-over results use each match's own configuration.
+3. Tests distinguish points/NRR/wins ordering from points/wins/NRR and preserve alphabetical fallback. Abandoned results award configured no-result points (or legacy tie-point fallback) without adding NRR data. Super Over runs remain excluded from regulation NRR.
+4. A source comparison against 72e7926 verifies all non-import declarations are identical after normalizing line endings.
+5. Nine match inputs and six standings inputs produce equal complete outputs in current jsdom, current Node and checkpoint Node. The differential loader reads checkpoint tournament, engine, stage and derivation sources from Git. It redirects the checkpoint's mixed match import to that checkpoint's exact derivation exports, avoiding unrelated React/realtime initialization; no cricket calculation is mocked.
+6. An AST traversal includes type imports/re-exports, rejects unexpected dependency edges and host APIs, and checks cycles across the complete standings graph.
+
+### Actual validation
+
+| Command/check | Result |
+|---|---|
+| Focused new and existing standings tests | PASS: 19 tests across 2 files (16 new, 3 existing) |
+| npm.cmd test | PASS: 416 tests across 65 files, exit 0; 95.41 seconds |
+| npm.cmd run test:fixtures:db | PASS: 24 isolated PGlite tests, exit 0 |
+| Total | 440 passing = 424 checkpoint + 16 new |
+| node node_modules/typescript/bin/tsc --noEmit | Exit 1: exactly the seven pre-edit diagnostics; zero new |
+| npm.cmd run build | PASS, exit 0; client, SSR and Nitro cloudflare-module build |
+| PWA generation | PASS: final precache 74 entries; worker and Workbox generated |
+| git diff --check | PASS; ordinary Windows LF/CRLF notices only |
+
+Pre/post TypeScript output matches by file, line/column, error code and diagnostic text: scheduled-match-editor.tsx (30,48) TS2345; tournament-actions.tsx (580,9) TS2322; tournament-form.test.tsx (21,7) TS2739; platform-settings.tsx (78,74) TS2322; tournament-fixtures.ts (4,106) TS2322, (7,87) TS2741 and (8,93) TS2322. These baseline issues were not modified.
+
+Existing experimental localStorage, Vite plugin and Nitro code-splitting warnings remain. No dependencies or configuration were changed to suppress them. No existing tests/assertions were removed or weakened. Database tests used the in-memory harness only; no production database access or deployment occurred.
+
+### Limitations, remaining work and rollback
+
+Node/jsdom scenario agreement is not certification of real-device persistence or future adapters. Differential tests require Git and checkpoint 72e7926 in local history. Existing localeCompare behavior remains unchanged; these scenarios do not establish identical collation across all runtime locales. The legacy matchOutcome status semantics are preserved rather than tightened.
+
+All previously documented retry, timeout, connectivity, validation, lifecycle, storage and cloud-permission risks remain deferred. Summaries, awards, playoffs, settings, scoring hooks, repository contracts and runtime adapters were not modified. Phase 2 still requires remaining domain isolation and application-service contracts.
+
+Recommended next increment after review: isolate the tournament-summary dependency/type boundary, preserving its full exported record shape, player identity, ranking and eligibility behavior with checkpoint, Node/jsdom and boundary tests. Scope this separately before touching awards/playoffs or repository contracts. Do not begin Phase 3.
+
+Rollback before commit: restore only the tournament import change from 72e7926, remove only the new tournament-domain test and revert this task's roadmap edits. No persisted format, schema or data rollback is needed. Preserve unrelated untracked files. No staging, commits, pushes or release-branch changes were performed.

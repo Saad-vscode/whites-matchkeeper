@@ -1,6 +1,7 @@
 // Pure tournament standings, derived from each match's delivery log.
 import type { Delivery } from "./engine";
-import { battingSide, derive, type MatchRow } from "./match";
+import { battingSide, derive } from "./match-derivation";
+import type { MatchRow } from "./match-types";
 
 export interface PointsRules {
   win: number;
