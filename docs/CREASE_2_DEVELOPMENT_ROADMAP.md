@@ -1,6 +1,6 @@
 # Crease 2.0 development roadmap
 
-Date: 28 November 2026. Status: **Phase 1 committed at bd7e1a8. Phase 2A implemented and validated; awaiting review; Phase 2B and later work not started.**
+Date: 29 November 2026. Status: **Phase 2A committed at 7553533. Phase 2B implemented and validated; awaiting review. Later phases not started.**
 
 Companion: [architecture](./CREASE_2_ARCHITECTURE.md). Evidence: [existing audit](../CREASE_CODEBASE_AUDIT.md). The roadmap preserves existing UI/domain behavior and introduces independently testable adapters. It is not authorization to deploy, install dependencies or apply migrations during this documentation task.
 
@@ -405,3 +405,56 @@ Windows used npm.cmd. Initial PowerShell redirection surfaced stderr warnings as
 Diff scope: five new domain/test files, two existing source files modified, and this roadmap updated. No existing tests were removed or assertions weakened. Existing audit/output/tmp files remain intact. No package/lockfile, UI, authentication, schema/migration, deployment configuration, release branch, commit or push changes. Rollback is limited to removing this phase's added modules/tests and restoring its facade/type-import changes from bd7e1a8; no data rollback is required. Do not remove unrelated untracked files.
 
 **Phase 2A complete; stop for review.**
+
+## 10. Phase 2B implementation record
+
+Checkpoint verified before edits: feature/local-first at **7553533**, containing reviewed/committed Phase 1 and Phase 2A. Working tree had only unrelated untracked audit, output and tmp files. Checkpoint baseline: 390 application tests plus 24 database tests (414 total), seven known TypeScript diagnostics.
+
+### Files and module boundaries
+
+Created:
+- [scoring-types.ts](../src/lib/cricket/scoring-types.ts): ScoreSnapshot, ScoreOperation and ScoreDraft, preserving every property, union, nullability and array shape. Imports only the existing engine Delivery and Phase 2A MatchRow types.
+- [scoring-replay.ts](../src/lib/cricket/scoring-replay.ts): the existing replay reducer, moved without changes. No storage, network, authentication or rule duplication.
+- [scoring-replay.test.ts](../src/lib/cricket/scoring-replay.test.ts): ten focused tests, including shared-input Node/jsdom output comparison and differential replay against checkpoint 7553533.
+
+Modified:
+- [offline.ts](../src/lib/cricket/offline.ts): retains browser persistence and re-exports the original public types/replay. Persistence function bodies remain unchanged.
+- This roadmap: checkpoint, implementation, validation, risks and rollback.
+
+Before: scoring consumers imported types, replay and localStorage helpers from one module, whose MatchRow type passed through the mixed match facade.
+
+After: pure callers import scoring-types/scoring-replay directly. Their transitive graph is scoring-replay -> scoring-types -> match-types/engine; no persistence, React, Supabase, generated database types or browser APIs. Existing callers continue importing offline without changes. The scoring transport's existing type-only imports through the facade remain compatible and erased at runtime; changing transport imports is unnecessary for this extraction.
+
+### Preserved semantics
+
+Replay still reduces operations in queue order, deduplicates additions by delivery ID (not operation ID or sequence), edits/removes matching delivery IDs, applies match patches, clears results on operations, and clears deciding-toss results on undo/edit. Empty queues return the original snapshot. Replay does not increment revisions or enforce conflicts: those remain responsibilities of the unchanged hook/backend. It intentionally retains patch behavior, including an explicit revision patch, instead of introducing new validation.
+
+The existing crease:score:v1:user:match key, serialized base/queue envelope, operation IDs, pending queue, localStorage read/write behavior and draft validation remain unchanged. No migration is needed. Existing use-scoring, scoring-transport, Supabase adapter, permissions, realtime, UI, RPCs and engine are untouched.
+
+### Tests and actual validation
+
+New tests cover deterministic non-mutating replay, ordered queued additions/edits/undo, duplicate delivery versus operation/sequence behavior, deciding toss invalidation, state patches, revision preservation, missing deliveries, exact legacy JSON round trips, facade/type compatibility and an acyclic pure dependency graph including type imports. Ten input queues produce identical complete serialized snapshots in jsdom and a real Node subprocess, and match the original checkpoint reducer. The Node subprocess has a bounded timeout and no browser globals. This is scenario consistency, not certification of real mobile browsers or future storage adapters.
+
+Existing hook tests remain unchanged and verify SCORE_CONFLICT/23505 stops, retained pending operations, lost-response retries, duplicate responses, acknowledged revision advancement, offline undo/remount and synchronization timing. These passed in the full suite.
+
+| Command | Result |
+|---|---|
+| npm.cmd test | PASS: **400 tests across 64 files**, exit 0, final run 78.26 seconds |
+| npm.cmd run test:fixtures:db | PASS: **24 tests**, exit 0, isolated PGlite only |
+| Total | **424 passed = 414 checkpoint + 10 new** |
+| npm.cmd run build | PASS, exit 0; existing Nitro output generated |
+| PWA generation | PASS; 74 precache entries, worker/Workbox generated |
+| node node_modules/typescript/bin/tsc --noEmit | Seven existing diagnostics, zero new; exit 1 is the documented baseline condition |
+| git diff --check | PASS; normal LF/CRLF notices only |
+
+The first focused/full attempt exposed an unavailable localStorage global in the new persistence test. The test now uses an isolated in-memory storage double, matching existing hook-test practice; application code and existing assertions were not altered. Existing Node localStorage experimental and build/plugin warnings remain. No production database was contacted and no deployment occurred.
+
+### Risks and rollback
+
+All Phase 2A deferred risks remain: five-second retries, missing request deadlines, navigator.onLine reliability, runtime snapshot validation, stale in-flight scoring responses, recovery/sync concurrency, localStorage quotas/multi-tab limitations and cloud permission dependencies. Pure replay is speculative state projection, not an authoritative transaction or permission boundary. The compatibility test intentionally retains the original reducer's permissive behavior. Domain record/schema type drift remains guarded by Phase 2A's compiler assertion. Differential tests require checkpoint 7553533 to remain available in the local Git history.
+
+Rollback before commit: restore only this phase's offline facade changes from 7553533 and remove only the three Phase 2B added files; revert this section/status update if desired. No persisted data, schema, package, storage key or serialized-format rollback is needed. Preserve unrelated untracked files. No staging, commits, pushes, dependency changes, migrations or release-branch changes were performed.
+
+Recommended next increment, subject to separate authorization: define a narrow test/contract plan for the next domain boundary and inventory remaining browser/transport coupling. Do not begin repository contracts, authority protocols, storage adapters or Phase 3 automatically. **Stop after Phase 2B for review.**
+
+Final comparison: an in-memory TypeScript compiler check against 7553533 confirmed identical diagnostics (file, position, code and message): seven baseline errors, zero new. Normalized source comparisons also confirmed that replay and persistence function bodies are unchanged from that checkpoint. Final working-tree verification retained only the documented Phase 2B changes and unrelated pre-existing untracked files.
