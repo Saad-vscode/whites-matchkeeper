@@ -1,11 +1,12 @@
-﻿import type { Tables } from "@/integrations/supabase/types";
-import { computeInnings, countsAsWicket, deliveryRuns, isLegal, type Delivery } from "./engine";
-import { battingSide, configOf, derive, type MatchRow } from "./match";
+﻿import { computeInnings, countsAsWicket, deliveryRuns, isLegal, type Delivery } from "./engine";
+import { battingSide, configOf, derive } from "./match-derivation";
+import type { MatchRow } from "./match-types";
+import type { TournamentTeam } from "./tournament-types";
+export type { TournamentTeam } from "./tournament-types";
 import { matchOutcome } from "./tournament";
 import { matchStageTitle } from "./match-stage";
 
 export type TournamentDelivery = Delivery & { match_id: string };
-export type TournamentTeam = Tables<"tournament_teams">;
 export interface TournamentPlayer {
   name: string;
   teamId: string;
