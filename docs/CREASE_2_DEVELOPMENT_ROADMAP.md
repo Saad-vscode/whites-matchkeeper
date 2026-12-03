@@ -667,7 +667,7 @@ Recommended next increment after independent review: playoff context/type depend
 
 ## 14. Phase 2F — Pure playoff context and type isolation
 
-Status: **implemented and validated, awaiting independent review. Phase 2 overall remains incomplete.** No Phase 2G or Phase 3 work is included.
+Status: **completed at 27fa265. Phase 2 overall remains incomplete.** This section records the Phase 2F implementation; Phase 2G is recorded separately below.
 
 ### Checkpoint, preparation and baseline
 
@@ -724,3 +724,34 @@ Independent record shapes must track schema changes; equality tests detect type 
 Rollback before commit: restore only this increment's playoff imports/context aliases and tournament-type additions from `9de4e33`, remove only its new test and checkpoint fixture, and revert only its roadmap changes. Preserve unrelated untracked files. No persisted-format, schema, data or consumer migration needs reversal.
 
 Next, after independent review: narrowly scope settings resolution and event-selection dependency isolation. Application-service/repository contracts and final read-only closure assessment remain outstanding under the approved Phase 2 roadmap. Fixture algorithms, authority protocols, storage adapters and Phase 3 are not part of this increment. No staging, commits, pushes, migrations, production database access, release-branch changes or deployment occurred. **Stop after Phase 2F for independent review.**
+
+
+## 15. Phase 2G - Pure settings resolution and event-selection isolation
+
+Implemented from **27fa265** in an isolated worktree; awaiting approval. Phase 2 overall remains incomplete. No service/repository contracts or Phase 3 implementation. The worktree initially selected main; it was switched to the exact checkpoint before edits. Original checkout, release branch and unrelated untracked files were preserved.
+
+### Implementation and compatibility
+
+- Extracted [presentation defaults and normalization](../src/lib/presentation-settings-domain.ts), [animation defaults and normalization](../src/lib/cricket/tv-settings-domain.ts), [nullish global fallback resolution](../src/lib/global-settings-domain.ts), and [final-match classification](../src/lib/cricket/tournament-presentation-domain.ts). Existing modules retain public exports and host responsibilities. Presentation global-key lookup remains in the host wrapper; the pure resolver accepts the resolved base explicitly.
+- Highlight and player selection import existing match-derivation and match-types modules directly. Calculation bodies, event priority and tracker behavior are unchanged.
+- Hooks, subscriptions, storage keys, save operations, feature restrictions, audio, rendering, queries, permissions and transport are unchanged. Legacy caught/stumped inheritance still applies before explicit per-event overrides. Invalid persisted JSON and null retain fallback behavior. No new validation/coercion of global values was introduced.
+- [Compatibility tests](../src/lib/settings-domain.test.ts) use [captured checkpoint source](../src/lib/settings-checkpoint.json), obtained with git show before production validation. Tests require no runtime Git access. Fourteen compact raw-settings cases compare full presentation/animation outputs, including invalid values, boundary durations and dismissal opt-outs; additional tests cover nullish values, base precedence, fresh objects, exact selection declaration parity, transitive static type/value dependency boundaries, and real Node/jsdom consistency. Existing event-selection tests provide numerical/scenario coverage.
+
+### Validation
+
+- Final focused run: **36 passed across five files**, including real Node parity; 20 new tests total.
+- npm.cmd test: **514 passed across 69 files**, including all 494 existing application tests.
+- npm.cmd run test:fixtures:db: **24 passed**, isolated PGlite only. Total **538**, preserving all 518 checkpoint tests.
+- TypeScript: exactly the seven baseline diagnostics, complete output comparison unchanged after correcting new test typing; zero new diagnostics.
+- git diff --check passed. Production build result recorded below.
+- No intermittent test failure occurred. Initial focused invocation could not write the shared dependency Vite cache under the sandbox; authorized rerun passed. Dependencies were reused through a worktree junction, with no manifest or lockfile changes. No assertions or timeout settings changed.
+
+### Self-review, risks and rollback
+
+Reviewed production diff and host/pure dependency graph. Pure roots depend only on relative domain modules, including engine, match types/derivation and match-stage; no React, browser persistence or cloud initialization is reachable through static imports. Compatibility facades preserve consumer imports. Tests compare selection declarations exactly apart from imports. Static graph checks are guardrails, not a security sandbox. Selected normalization cases do not certify arbitrary hostile objects or real-device storage behavior. Existing permissive global fallback typing and storage/permission limitations remain unchanged.
+
+Rollback: restore only the six modified production modules from 27fa265, remove the four new domain files and the two new test/fixture files, and revert this roadmap section and Phase 2F completion note. No schema, persisted-data or consumer migration is required. Preserve unrelated files; do not reset the checkout wholesale.
+
+Recommended next increment: independent read-only Phase 2 closure/dependency assessment, then separately scope any remaining service/repository contract work. Do not begin Phase 3. No staging, commits, pushes or deployment. Stop for approval.
+
+Final build: npm.cmd run build passed (exit 0), including client, SSR/Nitro and PWA generation. Existing tsconfig-paths and inlineDynamicImports warnings remain; no build configuration changes. Final focused suite: 36 passed. Final self-review found no changes to event-selection declarations, host hooks or feature gates beyond the documented extraction boundaries.

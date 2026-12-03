@@ -1,13 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { matchStageTitle } from "./match-stage";
-import type { MatchRow } from "./match";
-export const isFinal = (m: MatchRow) =>
-  matchStageTitle(m.rules)?.toLowerCase() === "final" ||
-  (m.rules &&
-    typeof m.rules === "object" &&
-    !Array.isArray(m.rules) &&
-    m.rules["playoffNode"] === "final");
+export { isFinal } from "./tournament-presentation-domain";
 export function useTournamentPresentation(id?: string | null) {
   return useQuery({
     queryKey: ["tournament-presentation", id],

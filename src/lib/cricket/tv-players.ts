@@ -1,4 +1,5 @@
-import { getLive, type Derived, type MatchRow } from "./match";
+import { getLive } from "./match-derivation";
+import type { Derived, MatchRow } from "./match-types";
 import { maxWickets } from "./engine";
 
 export function tvPlayers(match: MatchRow, d: Derived) {

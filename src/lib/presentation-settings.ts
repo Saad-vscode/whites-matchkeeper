@@ -1,21 +1,8 @@
 import { globalDefault } from './global-settings';
 import { useEffect, useState } from "react";
 export const PRESENTATION_EVENT = "crease-presentation-settings";
-export const defaults = {
-  mode: "light",
-  accent: "teal",
-  font: "modern",
-  celebration: true,
-  duration: 10000,
-  style: "stadium",
-  motion: "full",
-  honoursSeconds: 8,
-  honoursRuns: true,
-  honoursWickets: true,
-  honoursPlayer: true,
-  honoursMatches: true,
-};
-export type PresentationSettings = typeof defaults;
+import { defaults, resolvePresentation, type PresentationSettings } from "./presentation-settings-domain";
+export { defaults, type PresentationSettings } from "./presentation-settings-domain";
 export function readPresentation(): PresentationSettings {
   const next = { ...defaults,
     celebration: globalDefault('celebration', defaults.celebration),
@@ -27,27 +14,9 @@ export function readPresentation(): PresentationSettings {
     honoursPlayer: globalDefault('honours_player', defaults.honoursPlayer),
     honoursMatches: globalDefault('honours_matches', defaults.honoursMatches),
   };
-  try {
-    const s = JSON.parse(localStorage.getItem("crease-presentation") ?? "{}");
-    for (const [key, options] of Object.entries({
-      mode: ["light", "dark", "system"],
-      accent: ["teal", "blue", "violet"],
-      font: ["modern", "classic"],
-      style: ["classic", "stadium", "gold"],
-      motion: ["full", "reduced"],
-      duration: [5000, 10000, 15000],
-    })) {
-      if ((options as unknown[]).includes(s[key])) Object.assign(next, { [key]: s[key] });
-    }
-    if (typeof s.celebration === "boolean") next.celebration = s.celebration;
-    for (const key of ["honoursRuns", "honoursWickets", "honoursPlayer", "honoursMatches"] as const)
-      if (typeof s[key] === "boolean") next[key] = s[key];
-    if (Number.isInteger(s.honoursSeconds) && s.honoursSeconds >= 5 && s.honoursSeconds <= 10)
-      next.honoursSeconds = s.honoursSeconds;
-  } catch {
-    /* Browser defaults. */
-  }
-  return next;
+  let raw: string | null = null;
+  try { raw = localStorage.getItem("crease-presentation"); } catch { /* Browser defaults. */ }
+  return resolvePresentation(raw, next);
 }
 export function savePresentation(s: PresentationSettings) {
   localStorage.setItem("crease-presentation", JSON.stringify(s));

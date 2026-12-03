@@ -1,5 +1,6 @@
 import { computeInnings, creditsBowler, isLegal, normalizeRules, type Delivery } from "./engine";
-import { battingSide, derive, teamName, type MatchRow } from "./match";
+import { battingSide, derive, teamName } from "./match-derivation";
+import type { MatchRow } from "./match-types";
 
 export const HIGHLIGHTS = {
   four: "Four",
