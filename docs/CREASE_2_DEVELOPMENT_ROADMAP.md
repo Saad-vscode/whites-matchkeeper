@@ -1,6 +1,6 @@
 # Crease 2.0 development roadmap
 
-Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D completed, independently reviewed, committed and pushed at a62682c. Phase 2E implementation is recorded in section 13. Phase 2 overall remains incomplete. Phase 3 has not started.**
+Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D completed, independently reviewed, committed and pushed at a62682c. Phase 2E completed, independently reviewed, committed and pushed at 9de4e33; Phase 2F implementation is recorded in section 14. Phase 2 overall remains incomplete. Phase 3 has not started.**
 
 Companion: [architecture](./CREASE_2_ARCHITECTURE.md). Evidence: [existing audit](../CREASE_CODEBASE_AUDIT.md). The roadmap preserves existing UI/domain behavior and introduces independently testable adapters. It is not authorization to deploy, install dependencies or apply migrations during this documentation task.
 
@@ -587,7 +587,7 @@ Before commit, rollback only this phase's summary import/type edits to 696c454, 
 
 ## 13. Phase 2E — Pure match-award dependency isolation
 
-Status: **implemented and validated; awaiting independent review. Phase 2 overall remains incomplete.** No Phase 2F or Phase 3 implementation has begun.
+Status: **completed, independently reviewed, committed and pushed at 9de4e33. Phase 2 overall remains incomplete.** The implementation-stage evidence below is historical; Phase 2F is recorded separately in section 14. Phase 3 has not begun.
 
 ### Checkpoint and assessment
 
@@ -595,8 +595,8 @@ Verified branch `feature/local-first`, HEAD `a62682c` and local upstream trackin
 
 The read-only architectural assessment found no fundamental redesign necessary. Completed engine, match, replay, standings and summary graphs are independent. Remaining Phase 2 sequence:
 
-1. Match-award dependency isolation — this increment, pending review.
-2. Playoff context/type isolation, preserving qualification and progression rules.
+1. Match-award dependency isolation — completed and reviewed at 9de4e33.
+2. Playoff context/type isolation — Phase 2F, recorded below, preserving qualification and progression rules.
 3. Settings resolution and event-selection isolation, preserving storage and UI adapters.
 4. Narrow application-service/repository contracts grounded in existing operations.
 5. Final read-only closure assessment against the original Phase 2 scope.
@@ -655,7 +655,7 @@ The complete pre/post TypeScript output strings are identical, including files, 
 - tournament-fixtures.ts (7,87): TS2741, missing vice_captain.
 - tournament-fixtures.ts (8,93): TS2322, optional platform fields in match fixture.
 
-No failed or intermittent test occurred in this increment. Existing experimental localStorage, Vite plugin/timing and Nitro code-splitting warnings remain. Intermediate PWA stages reported 71 entries; the final build reported 74. No dependencies or configuration were changed to suppress warnings. No production database access or deployment occurred.
+No failed or intermittent test occurred during Phase 2E implementation. During its subsequent independent review, the first full run had one 5-second timeout in tournament-page.test.tsx:111 (keeps the public route read-only even for a signed-in owner). The isolated file passed all 13 tests, and a subsequent full run passed all 455 tests across 67 files without test or timeout changes. The timeout cause was not established. Existing experimental localStorage, Vite plugin/timing and Nitro code-splitting warnings remain. Intermediate PWA stages reported 71 entries; the final build reported 74. No dependencies or configuration were changed to suppress warnings. No production database access or deployment occurred.
 
 ### Risks, rollback and next review
 
@@ -664,3 +664,63 @@ Selected fixtures establish behavioral parity, not exhaustive proof over all inp
 Rollback before commit: restore only this phase's award import change from `a62682c`, remove only its new test and checkpoint fixture, and revert only its roadmap edits. Preserve unrelated untracked files. No schema, data, persisted-format or consumer migration is involved.
 
 Recommended next increment after independent review: playoff context/type dependency isolation, with unchanged calculation bodies and generated-record compatibility tests. Do not begin it automatically. No staging, commits, pushes or release-branch changes were performed. **Stop after Phase 2E for independent review.**
+
+## 14. Phase 2F — Pure playoff context and type isolation
+
+Status: **implemented and validated, awaiting independent review. Phase 2 overall remains incomplete.** No Phase 2G or Phase 3 work is included.
+
+### Checkpoint, preparation and baseline
+
+Verified `feature/local-first`, HEAD and local upstream tracking reference at `9de4e33`; no network fetch was performed. Phase 2E is reviewed, committed and pushed at that checkpoint. Initial working tree contained only the unrelated untracked audit, output/ and tmp/ files, all preserved. Architecture, roadmap, playoff calculations/consumers, honours selection, hook, pure match/standings/summary modules and generated record shapes were inspected before editing.
+
+Pre-edit validation:
+
+- First default `npm.cmd test`: 453 passed, two 5-second timeouts: [platform-admin.test.tsx](../src/test/platform-admin.test.tsx#L16), owner/admin navigation test; [platform-users-ui.test.tsx](../src/test/platform-users-ui.test.tsx#L17), recoverable-deletion test. Their focused rerun passed all five tests.
+- Second default full run: 453 passed, two 5-second timeouts: the same users UI test and [tournament-page.test.tsx](../src/components/cricket/tournament-page.test.tsx#L111), public-route read-only test. This run briefly overlapped the baseline compiler check; no source had changed.
+- `npm.cmd test -- --maxWorkers=2`: all **455 tests across 67 files passed**, 178.29 seconds. Only invocation concurrency was reduced; no configuration, assertions or timeout settings changed. This establishes a passing pre-edit application baseline, not a proven explanation for the earlier timeouts.
+- Isolated PGlite: **24 passed**. Baseline total **479**. TypeScript returned exactly the seven documented diagnostics before edits; complete output was retained for exact comparison.
+
+### Changes and dependency boundaries
+
+- Modified [playoffs.ts](../src/lib/cricket/playoffs.ts): import `derive` and `MatchRow` directly from existing pure modules; replace the three generated context record aliases with `TournamentRow`, existing `TournamentTeam`, and `TournamentGroup`.
+- Extended [tournament-types.ts](../src/lib/cricket/tournament-types.ts): full 26-field tournament and five-field group interfaces. Reuse `MatchJson` rather than duplicate the recursive JSON definition. Existing team interface is unchanged.
+- Added [playoffs-domain.test.ts](../src/lib/cricket/playoffs-domain.test.ts): 39 tests, including 28 full checkpoint-output cases and 11 numerical/structural, type-contract, environment, source and boundary tests.
+- Added [playoffs-checkpoint.json](../src/lib/cricket/playoffs-checkpoint.json): approximately 100 KB of self-contained base records, case inputs, full outputs and original playoff/honours source. Complete node states intentionally include their match records; no separate large snapshot tree or runtime Git requirement was introduced.
+- Updated this roadmap with Phase 2E review status/history and this Phase 2F record.
+
+Before: honours -> playoffs -> mixed match facade -> React/Supabase/browser initialization; context types -> generated database module. Playoffs also used pure standings, stage and summary types.
+
+After: honours -> playoffs -> match-derivation, standings and stage; type edges -> match-types, tournament-types and tournament-summary. Their transitive edges lead to engine and existing pure match modules. The complete honours graph contains nine modules (eight from playoffs): honours-matches, playoffs, tournament, tournament-summary, tournament-types, match-derivation, match-types, match-stage and engine. It is acyclic, including type-only imports/re-exports, with no React, Supabase, generated database, browser API, persistence or transport dependencies.
+
+No honours source change is needed. Its existing format-aware selection now benefits from the pure graph. Existing hook/UI consumers retain the same imports and structurally identical `PlayoffContext`. Persistence, synchronization, RPC payloads and the default Supabase runtime remain unchanged.
+
+### Compatibility and checkpoint provenance
+
+All calculation bodies, signatures, other declarations and exported return shapes are identical to `9de4e33` after excluding imports and substituting only the three context type names. The source test retains the original checkpoint source and compares every other declaration. Honours source is checked unchanged in full. Production diff is limited to two files: 47 inserted lines and five removed lines, entirely imports and record typing.
+
+Exact compile-time equality checks compare full tournament, group, team and context shapes against generated rows, including required properties, nullability, recursive JSON and unrestricted persisted string fields. No narrower format enum, optional field, data conversion or runtime validation was introduced. Vitest transpilation alone does not establish these contracts; the compiler check is required.
+
+Before any production edits, a one-time in-memory loader read calculation sources using `git show 9de4e33`. It mapped only the mixed match facade to that checkpoint's exact derivation re-export (verified in the facade). No cricket calculation was mocked. All 28 full outputs were captured from those checkpoint sources. Capture asserted JSON round-trip equality, so undefined or non-finite values were not silently lost. Embedded original playoff source was independently compared with Git. A subsequent fixture formatting-only change was verified with deep equality; no output was regenerated from the extracted implementation.
+
+Cases cover league/group qualification, points and alphabetical ranking fallback, incomplete and missing group/team records, nullable match metadata, tied/no-result/cancelled/scheduled matches, six-seed byes and group separation, complete single-elimination and IPL progression, live/paused/innings-break states, mismatched/stale fixtures, first matching node selection, revision-valid/stale abandoned decisions, pending/won Super Overs and pending/resolved deciding tosses. Honours cases cover all four IPL nodes, single-elimination semis/final, legacy fallback and cancelled/obsolete exclusions. Existing exhaustive 2–32-team bracket tests, standings ranking/NRR tests, hook RPC tests and Super Over tests remain unchanged.
+
+Current calculations run in jsdom and a real Node subprocess. Node rebuilds each draw with the current `makeDraw`, then executes qualification, group completion, result resolution, honours selection, node lookup and group separation. V8 serialization preserves full output shapes for environment comparison. This is scenario consistency, not real-device or future-adapter certification. The AST boundary test traverses static type/value imports and re-exports, detects cycles and rejects unexpected modules/dynamic imports/known host identifiers.
+
+### Validation
+
+- Focused playoff/domain/hook/honours/Super Over/standings run: **90 passed across six files**.
+- Final `npm.cmd test` with normal default concurrency: **494 passed across 68 files**, 69.46 seconds, exit 0. All 455 checkpoint application tests preserved; 39 added. This also executes the strengthened Node draw-rebuild check added after the first focused run.
+- `npm.cmd run test:fixtures:db`: **24 passed**, isolated PGlite only, exit 0. Total **518 = 479 checkpoint + 39 new**.
+- `node node_modules/typescript/bin/tsc --noEmit`: exit 1, **seven baseline diagnostics, zero new**. Entire pre/post output strings match exactly, including filenames, line/column positions, codes and complete messages.
+- `npm.cmd run build`: exit 0; client, SSR and Nitro Cloudflare-module production build passed. Final PWA generation passed with **74 precache entries**, service worker and Workbox generated. Existing Vite/plugin and Nitro warnings remain; no dependency or deployment configuration was changed.
+- `git diff --check`: passed, with ordinary Windows LF/CRLF notices only. New files were also checked for trailing whitespace.
+
+Unchanged diagnostics: scheduled-match-editor.tsx (30,48) TS2345; tournament-actions.tsx (580,9) TS2322; tournament-form.test.tsx (21,7) TS2739; platform-settings.tsx (78,74) TS2322; tournament-fixtures.ts (4,106) TS2322, (7,87) TS2741 and (8,93) TS2322. No unrelated repairs were made. Baseline timeouts above and the historical Phase 2E review timeout are disclosed; their causes are not established. No post-edit test failure has occurred.
+
+### Risks, rollback and remaining Phase 2 scope
+
+Independent record shapes must track schema changes; equality tests detect type drift but do not validate incoming JSON. Selected checkpoint cases and source parity preserve existing behavior without correcting permissive legacy cases (including first matching node selection and status-derived conflicts). Locale-sensitive sorting remains unchanged. The strict graph allowlist/identifier checks are architectural guardrails, not a security sandbox or proof against every possible computed host access. Browser storage, concurrency, retry/timeouts, runtime snapshot validation and cloud-dependent permission risks remain deferred.
+
+Rollback before commit: restore only this increment's playoff imports/context aliases and tournament-type additions from `9de4e33`, remove only its new test and checkpoint fixture, and revert only its roadmap changes. Preserve unrelated untracked files. No persisted-format, schema, data or consumer migration needs reversal.
+
+Next, after independent review: narrowly scope settings resolution and event-selection dependency isolation. Application-service/repository contracts and final read-only closure assessment remain outstanding under the approved Phase 2 roadmap. Fixture algorithms, authority protocols, storage adapters and Phase 3 are not part of this increment. No staging, commits, pushes, migrations, production database access, release-branch changes or deployment occurred. **Stop after Phase 2F for independent review.**

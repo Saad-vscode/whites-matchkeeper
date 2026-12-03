@@ -1,5 +1,6 @@
-import type { Tables } from "@/integrations/supabase/types";
-import { derive, type MatchRow } from "./match";
+import { derive } from "./match-derivation";
+import type { MatchRow } from "./match-types";
+import type { TournamentRow, TournamentTeam, TournamentGroup } from "./tournament-types";
 import { matchOutcome, standings } from "./tournament";
 import { countsForPoints } from "./match-stage";
 import type { TournamentDelivery } from "./tournament-summary";
@@ -19,9 +20,9 @@ export type PlayoffRecord = {
   revision: number;
 };
 export type PlayoffContext = {
-  tournament: Tables<"tournaments">;
-  teams: Tables<"tournament_teams">[];
-  groups: Tables<"tournament_groups">[];
+  tournament: TournamentRow;
+  teams: TournamentTeam[];
+  groups: TournamentGroup[];
   matches: MatchRow[];
   deliveries: TournamentDelivery[];
   playoff: PlayoffRecord | null;
