@@ -1,5 +1,6 @@
 import type { Delivery } from "./engine";
-import { derive, type MatchRow } from "./match";
+import { derive } from "./match-derivation";
+import type { MatchRow } from "./match-types";
 import { compareMvp, tournamentSummary } from "./tournament-summary";
 
 /** Awards use exactly the same per-match points that contribute to series MVP. */

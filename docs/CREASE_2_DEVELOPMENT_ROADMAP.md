@@ -1,6 +1,6 @@
 # Crease 2.0 development roadmap
 
-Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D implementation is recorded in section 12. Phase 2 overall remains incomplete. Phase 3 has not started.**
+Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D completed, independently reviewed, committed and pushed at a62682c. Phase 2E implementation is recorded in section 13. Phase 2 overall remains incomplete. Phase 3 has not started.**
 
 Companion: [architecture](./CREASE_2_ARCHITECTURE.md). Evidence: [existing audit](../CREASE_CODEBASE_AUDIT.md). The roadmap preserves existing UI/domain behavior and introduces independently testable adapters. It is not authorization to deploy, install dependencies or apply migrations during this documentation task.
 
@@ -521,7 +521,7 @@ Rollback before commit: restore only the tournament import change from 72e7926, 
 
 ## 12. Phase 2D — Pure tournament-summary dependency and type isolation
 
-Status: **implemented and validated; awaiting independent review. Phase 2 overall remains incomplete.** No subsequent increment or Phase 3 work is authorized by this record.
+Status: **completed, independently reviewed, committed and pushed at a62682c. Phase 2 overall remains incomplete.** The implementation-stage evidence below is historical; Phase 2E is separately recorded in section 13. No Phase 3 work is authorized by this record.
 
 ### Baseline and scope
 
@@ -584,3 +584,83 @@ Previously deferred five-second retries, unbounded request duration, navigator.o
 **Recommend a read-only final Phase 2 architectural assessment after independent Phase 2D review, not automatic closure.** Match/scoring/standings/summary isolation is now covered. Remaining approved Phase 2 scope includes assessment of awards, fixture/playoff and settings dependency boundaries and application-service/repository contracts. Their completion is not implied here; inventory what is already pure and scope only necessary follow-ups. Command/event/authority protocol implementation remains Phase 3 and has not begun.
 
 Before commit, rollback only this phase's summary import/type edits to 696c454, remove its two new TypeScript files and its single new snapshot file, and revert only its roadmap changes. Preserve unrelated files and other snapshots; do not delete directories wholesale. No data, schema, persisted format or runtime migration needs reversal. Stop for independent review.
+
+## 13. Phase 2E — Pure match-award dependency isolation
+
+Status: **implemented and validated; awaiting independent review. Phase 2 overall remains incomplete.** No Phase 2F or Phase 3 implementation has begun.
+
+### Checkpoint and assessment
+
+Verified branch `feature/local-first`, HEAD `a62682c` and local upstream tracking reference `origin/feature/local-first` at `a62682c`. No network fetch was performed. Phase 2D is independently reviewed, committed and pushed at that checkpoint. The initial working tree contained only unrelated untracked audit, output/ and tmp/ files, all preserved.
+
+The read-only architectural assessment found no fundamental redesign necessary. Completed engine, match, replay, standings and summary graphs are independent. Remaining Phase 2 sequence:
+
+1. Match-award dependency isolation — this increment, pending review.
+2. Playoff context/type isolation, preserving qualification and progression rules.
+3. Settings resolution and event-selection isolation, preserving storage and UI adapters.
+4. Narrow application-service/repository contracts grounded in existing operations.
+5. Final read-only closure assessment against the original Phase 2 scope.
+
+Fixture generation is already host-independent; random scheduling and its wall-clock search budget must not be confused with deterministic scoring replay. No fixture changes are included. Authority protocol semantics and persistent adapters belong to later phases.
+
+Before any edits, the application suite passed 433 tests across 66 files (81.93 seconds), isolated PGlite passed 24 tests, and TypeScript returned exactly the seven documented diagnostics. Baseline total: 457.
+
+### Files and dependency structure
+
+- Modified [match-award.ts](../src/lib/cricket/match-award.ts): replaced one mixed-facade import with direct imports of derive and MatchRow from the existing pure modules. This is the entire production change: two import lines added, one removed.
+- Added [match-award-domain.test.ts](../src/lib/cricket/match-award-domain.test.ts): 22 focused compatibility, environment, source and dependency tests.
+- Added [match-award-checkpoint.json](../src/lib/cricket/match-award-checkpoint.json): approximately 31 KB of self-contained inputs, complete expected outputs and original checkpoint source. This single fixture avoids both large summary snapshots and a new runtime Git dependency.
+- Updated this roadmap: reconciles Phase 2D status and records assessment, implementation and validation.
+
+Before: award -> mixed match facade -> React/Supabase/browser auth storage, plus tournament summary.
+
+After: award -> match-derivation + tournament-summary; type edge -> match-types. The complete graph contains eight modules: award, engine, match-derivation, match-types, match-stage, tournament-summary, tournament-types and tournament. It is acyclic and has no React, Supabase, generated database, browser, persistence or transport dependencies, including type imports and re-exports.
+
+Every non-import declaration, calculation body and signature matches `a62682c` after line-ending normalization. The stored original source was separately checked against Git. Existing callers retain their imports. Player identity, contributions, ranking, shared ties, eligibility, return shape and Super Over/deciding-toss handling remain unchanged. No award publication/revision check, UI, hook, realtime, permission, RPC, persistence or schema changes were made.
+
+### Checkpoint provenance and tests
+
+Fourteen complete expected outputs were captured before the production imports changed. The capture loaded every calculation module from `git show a62682c`; the mixed facade resolved to its exact checkpoint match-derivation re-export, whose export was checked. No cricket calculation was mocked. The fixture's original award source was verified against the unchanged working file before capture.
+
+The initial equal-points scenario used one-ball overs, which legitimately added an economy bonus to the bowler. Before extraction, that fixture was changed to six-ball overs and its output recaptured from the checkpoint, producing equal ten-point rankings resolved by runs. No expected output was regenerated from the extracted implementation. JSON round-trip equality was checked during capture; the outputs contain no lossy undefined or non-finite values.
+
+Coverage includes completed/live/scheduled/abandoned/cancelled and empty matches; team-scoped and nullable-ID identity; boundaries/extras, batting/bowling/fielding contributions and missing fielding credits; exact shared ties; equal-point tie-breaking; regulation ties; required and completed Super Overs; and required/resolved deciding tosses. Explicit assertions check numerical contributions, eligibility and exclusion of Super Over statistics. Existing bonus-threshold, fielding and comparator tests remain unchanged.
+
+The tests deliberately preserve status-based eligibility even for synthetic incomplete delivery histories marked completed; this extraction adds no new completion rule. All fourteen current calculations execute in jsdom and a real Node subprocess using installed TypeScript and a restricted module loader. V8 serialization preserves the complete Node output. Normal test execution does not use Git, generate snapshots or rewrite fixtures.
+
+The boundary test traverses static imports/re-exports including types, requires the exact eight-module graph, detects cycles, and rejects dynamic imports, import-equals and known host identifiers. Source comparison uses stored checkpoint declarations; an independent implementation-time Git comparison also passed. Compile-time assertions verify the public argument types.
+
+### Actual validation results
+
+Validation jobs ran sequentially; no tests or timeout settings were weakened.
+
+| Check | Result |
+|---|---|
+| Focused award/domain/rankings/Super Over tests | PASS: 57 tests across four files |
+| `npm.cmd test` | PASS: 455 tests across 67 files; 83.16 seconds |
+| `npm.cmd run test:fixtures:db` | PASS: 24 isolated PGlite tests |
+| Combined | **479 passing = 457 checkpoint + 22 new** |
+| `node node_modules/typescript/bin/tsc --noEmit` | Exit 1: seven baseline diagnostics, zero new |
+| `npm.cmd run build` | PASS: client, SSR and Nitro cloudflare-module production build |
+| Final PWA generation | PASS: 74 precache entries; service worker and Workbox generated |
+| `git diff --check` | PASS; ordinary Windows LF/CRLF notices only |
+
+The complete pre/post TypeScript output strings are identical, including files, line/column positions, codes and full messages:
+
+- scheduled-match-editor.tsx (30,48): TS2345, missing generated edit_scheduled_match RPC typing.
+- tournament-actions.tsx (580,9): TS2322, nullable string.
+- tournament-form.test.tsx (21,7): TS2739, missing platform metadata in fixture.
+- platform-settings.tsx (78,74): TS2322, nullable string.
+- tournament-fixtures.ts (4,106): TS2322, optional platform fields in tournament fixture.
+- tournament-fixtures.ts (7,87): TS2741, missing vice_captain.
+- tournament-fixtures.ts (8,93): TS2322, optional platform fields in match fixture.
+
+No failed or intermittent test occurred in this increment. Existing experimental localStorage, Vite plugin/timing and Nitro code-splitting warnings remain. Intermediate PWA stages reported 71 entries; the final build reported 74. No dependencies or configuration were changed to suppress warnings. No production database access or deployment occurred.
+
+### Risks, rollback and next review
+
+Selected fixtures establish behavioral parity, not exhaustive proof over all inputs. Locale-sensitive sorting remains unchanged. Node/jsdom tests do not certify real-device or future storage-adapter behavior. The source graph allowlist/identifier checks are architectural guardrails, not a general security sandbox. The captured source should change only after an intentional behavior review. Existing retry, timeout, runtime validation, localStorage and cloud-permission limitations remain deferred; publication revision checks remain the existing backend responsibility.
+
+Rollback before commit: restore only this phase's award import change from `a62682c`, remove only its new test and checkpoint fixture, and revert only its roadmap edits. Preserve unrelated untracked files. No schema, data, persisted-format or consumer migration is involved.
+
+Recommended next increment after independent review: playoff context/type dependency isolation, with unchanged calculation bodies and generated-record compatibility tests. Do not begin it automatically. No staging, commits, pushes or release-branch changes were performed. **Stop after Phase 2E for independent review.**
