@@ -1,6 +1,6 @@
 # Crease 2.0 development roadmap
 
-Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D completed, independently reviewed, committed and pushed at a62682c. Phase 2E completed, independently reviewed, committed and pushed at 9de4e33; Phase 2F completed at 27fa265; Phase 2G completed and integrated at 68fc49a; Phase 2H completed at 2c01533; Phase 2I completed at d047543; Phase 2J completed at 40e79e4; Phase 2K is recorded in section 19. Phase 2 overall remains incomplete. Phase 3 has not started.**
+Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D completed, independently reviewed, committed and pushed at a62682c. Phase 2E completed, independently reviewed, committed and pushed at 9de4e33; Phase 2F completed at 27fa265; Phase 2G completed and integrated at 68fc49a; Phase 2H completed at 2c01533; Phase 2I completed at d047543; Phase 2J completed at 40e79e4; Phase 2K completed at 343c76b; the combined remaining operation-contract milestone is recorded in section 20. Phase 2 overall remains incomplete. Phase 3 has not started.**
 
 Companion: [architecture](./CREASE_2_ARCHITECTURE.md). Evidence: [existing audit](../CREASE_CODEBASE_AUDIT.md). The roadmap preserves existing UI/domain behavior and introduces independently testable adapters. It is not authorization to deploy, install dependencies or apply migrations during this documentation task.
 
@@ -902,7 +902,7 @@ Final validation: production build exited 0, including SSR/Nitro and PWA generat
 
 ## 19. Phase 2K - Manual and scheduled fixture contracts
 
-Implemented from **40e79e4** in the existing isolated worktree, pending review. Phase 2 remains incomplete; Phase 3 has not started.
+Completed at **343c76b**, implemented from **40e79e4** in the existing isolated worktree. Phase 2 remains incomplete; Phase 3 has not started.
 
 [fixture-write-contracts.ts](../src/lib/cricket/fixture-write-contracts.ts) defines ManualFixtureCreator, ScheduledFixtureWriter and separate FixtureScorerAssigner interfaces using existing MatchRow domain fields. Manual creation preserves all 16 submitted fields and the selected-id result. Scheduling retains nullable date/time/venue; editing requires the expected score revision, while deletion has no invented revision argument. SQL void operations map to Promise<void>, not a receipt or row. Generated database types currently omit the scheduled-edit RPC; its existing diagnostic is not repaired here.
 
@@ -929,3 +929,34 @@ Recommended next increment: assess generated-fixture operation contracts separat
 Rollback: remove only the new fixture contract/test files and revert this section and Phase 2J completion reconciliation. No data or consumer rollback required. Do not stage, commit, push or begin another increment; stop for approval.
 
 Final validation: all test commands exited 0. Production build exited 0 including SSR/Nitro and PWA generation. Existing plugin/code-splitting warnings remain. git diff --check and new-file whitespace checks passed. Generated formatting noise was restored only after content equality verification. Nothing staged, committed, pushed or deployed.
+
+
+## 20. Combined remaining Phase 2 operation-contract milestone
+
+Implemented from **343c76b**, pending approval. The existing isolated worktree was already at the checkpoint with only unrelated temporary files. Phase 2K is complete. This milestone completes the requested operation-contract inventory, NOT Phase 2 architectural foundations or Phase 3.
+
+### Implemented scope and evidence
+
+[tournament-operation-contracts.ts](../src/lib/cricket/tournament-operation-contracts.ts) defines generated fixture preview/save, playoff context/draw/progression/tie decision, match award read/publication and shared presentation read/write ports. [asset-contracts.ts](../src/lib/asset-contracts.ts) defines existing logical asset slots, nullable metadata, byte content and a read-only access seam. No production consumer is rewired.
+
+- Generated fixtures reuse FixtureContext, Pair and ScheduleMode and exactly match current service signatures. Existing owner checks, context token, request UUID reuse, payload/actor mismatch rejection, ordered returned IDs, null-to-empty fallback, 2..32 teams, 496-pair limit, roster/pairing/degree validation and migration error mapping remain in the existing implementation. This does not implement a new idempotency protocol.
+- Playoffs reuse PlayoffContext/PlayoffDraw including nullable slots and playoff record. Save/decision require ownership and current tokens; progression also permits authorized playoff scorers. Existing draw/seed/dependency/approval validation remains. Saving replaces unstarted fixtures and clears decisions; started dependencies are protected. Tie decisions preserve participating team/reason/revision rules. Progression remains service-level: unapproved/no-work returns zero; otherwise delivery-derived winners are sent with the token and null count becomes zero. PLAYOFF_STALE and schema guidance remain unchanged.
+- Awards expose publication intent (score_revision/published_at), never stored calculated winners. Public read can be null for stale/missing/non-completed data. Publishing requires can_score, completed match, matching revision and deliveries; caller performance/fielding/pending-sync restrictions remain. JSON compatibility does not validate wire data; malformed responses still require future adapter validation.
+- Shared presentation preserves false/8 fallback with absent timestamp/identity, optional persisted metadata, integer 5..10 seconds, completed-final requirement when starting, owner-or-tournament-scorer permission, feature gates and existing generic UI errors. Writes return void, not receipts.
+- Assets currently have no shared registry: tournament/team logos are nullable embedded/external strings, while custom horn audio is device-local. Identity therefore names these existing slots, not invented UUIDs or renderer URLs. Unknown metadata stays null; byte length describes returned content. Missing assets return null, access/decode/storage failures reject. Team scope must be checked by a future implementation; identity grants no permission. No upload/delete/transfer/hash/manifest/cache protocol is added. Existing image conversion/limits and audio limits/storage semantics are untouched. Device audio is not misrepresented as tournament-owned. Future adapter policy for external URL retrieval and legacy decoding remains unresolved.
+
+Evidence inspected: [fixture API](../src/lib/cricket/fixture-generator-api.ts), [playoff service](../src/lib/cricket/use-playoffs.ts), [playoff UI](../src/components/cricket/playoffs.tsx), [award UI](../src/components/cricket/match-award.tsx), [presentation hook](../src/lib/cricket/tournament-presentation.ts), [honours controls](../src/components/cricket/honours-control.tsx), [logo conversion](../src/components/cricket/logo-upload.tsx), [device audio](../src/lib/cricket/match-audio.ts), generated database types and migrations 0010 through 0013. Existing SQL implementation guarantees are not generalized to these unimplemented ports.
+
+### Validation and self-review
+
+[tournament-operation-contracts.test.ts](../src/lib/cricket/tournament-operation-contracts.test.ts) adds six tests: exact existing service signature compatibility, bounded playoff inputs and results, publication JSON shape, presentation fallback, scoped asset identities/unknown metadata and transitive host-free dependencies with empty emitted runtime code. Focused contracts plus existing generator/playoff/honours consumers: **20 passed across four files**. TypeScript baseline/final output identical: seven existing diagnostics, zero new.
+
+Self-review confirms only type-only ports, tests and documentation. Existing pure domain types are reused; generated schema/React/browser/storage dependencies appear only in tests or unchanged consumers, not contract runtime code. No queries, RPCs, validation, UI, database migrations, dependencies, adapters, synchronization, authority or outbox implementation changed. Exactly two customer-facing editions and Supabase compatibility remain intact. Interfaces express requirements, not verified authorization, atomicity or durability. Static type tests cannot establish backend conformance or safe external asset retrieval.
+
+### Remaining foundations and rollback
+
+The remaining Phase 2 work is a separately reviewed architectural-foundation increment: explicit atomic commit responsibilities, verified capability/authority inputs, post-commit notification and durable outbox/change-feed ports. Do not begin it automatically. Phase 3 versioned protocols, hashes, receipts and atomic conformance remain future work.
+
+Rollback: remove only the two new contract files and their test, revert this section and Phase 2K reconciliation. No consumer, schema or data rollback. Preserve unrelated files. Nothing staged, committed, pushed or deployed; stop for approval.
+
+Final validation: application suite **549 passed across 74 files**, isolated database suite **24 passed**, total **573**, preserving all 567 checkpoint tests. Both full suites ran once at the end and exited 0, with no failures or assertion/timeout changes. Production build exited 0 including SSR/Nitro and PWA generation. Existing plugin/code-splitting and experimental localStorage warnings remain. TypeScript output equality confirmed seven unchanged diagnostics. git diff --check and new-file whitespace checks passed. Generated formatting noise was restored only after checkpoint-content equality verification. Shared dependency access used authorized execution; no dependency or Git configuration changes.
