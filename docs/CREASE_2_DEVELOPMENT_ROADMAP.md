@@ -1,6 +1,6 @@
 # Crease 2.0 development roadmap
 
-Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D completed, independently reviewed, committed and pushed at a62682c. Phase 2E completed, independently reviewed, committed and pushed at 9de4e33; Phase 2F completed at 27fa265; Phase 2G completed and integrated at 68fc49a; Phase 2H completed at 2c01533; Phase 2I completed at d047543; Phase 2J is implemented pending review in section 18. Phase 2 overall remains incomplete. Phase 3 has not started.**
+Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D completed, independently reviewed, committed and pushed at a62682c. Phase 2E completed, independently reviewed, committed and pushed at 9de4e33; Phase 2F completed at 27fa265; Phase 2G completed and integrated at 68fc49a; Phase 2H completed at 2c01533; Phase 2I completed at d047543; Phase 2J completed at 40e79e4; Phase 2K is recorded in section 19. Phase 2 overall remains incomplete. Phase 3 has not started.**
 
 Companion: [architecture](./CREASE_2_ARCHITECTURE.md). Evidence: [existing audit](../CREASE_CODEBASE_AUDIT.md). The roadmap preserves existing UI/domain behavior and introduces independently testable adapters. It is not authorization to deploy, install dependencies or apply migrations during this documentation task.
 
@@ -866,7 +866,7 @@ Final validation: focused/full/database commands all exited 0. Production build 
 
 ## 18. Phase 2J - Team, roster and group operation contracts
 
-Implemented from **d047543** in the existing isolated worktree; pending approval. Phase 2 remains incomplete and Phase 3 has not started.
+Completed at **40e79e4**, implemented from **d047543** in the existing isolated worktree. Phase 2 remains incomplete and Phase 3 has not started.
 
 ### Boundary and compatibility
 
@@ -898,3 +898,34 @@ Next recommended increment: separately review narrowly scoped scheduled-fixture 
 Rollback: remove only the new team/group contract and test and revert this section plus the Phase 2I completion reconciliation. No consumer, data or schema rollback is required. Nothing staged, committed, pushed or deployed; stop for approval.
 
 Final validation: production build exited 0, including SSR/Nitro and PWA generation (74 precache entries). Existing plugin/code-splitting/localStorage warnings remain. Final diff and new-file whitespace checks passed. Only the roadmap and two new contract/test files are intended changes.
+
+
+## 19. Phase 2K - Manual and scheduled fixture contracts
+
+Implemented from **40e79e4** in the existing isolated worktree, pending review. Phase 2 remains incomplete; Phase 3 has not started.
+
+[fixture-write-contracts.ts](../src/lib/cricket/fixture-write-contracts.ts) defines ManualFixtureCreator, ScheduledFixtureWriter and separate FixtureScorerAssigner interfaces using existing MatchRow domain fields. Manual creation preserves all 16 submitted fields and the selected-id result. Scheduling retains nullable date/time/venue; editing requires the expected score revision, while deletion has no invented revision argument. SQL void operations map to Promise<void>, not a receipt or row. Generated database types currently omit the scheduled-edit RPC; its existing diagnostic is not repaired here.
+
+Existing manual validation requires distinct eligible teams, selected group membership for group matches, supported other-stage selection, sufficient rosters and ordered roster slicing. Existing rules/custom JSON and tournamentStage remain intact. Nullable stored IDs remain storage-compatible; types alone do not establish team eligibility. Scorer assignment is explicitly separate: creation can succeed even when assignment fails. Assignment requires match-owner authority, an existing account and backend email normalization; duplicate assignment remains ignored.
+
+Scheduled edit/delete require authenticated match-owner or tournament-owner permission, scheduled status and no recorded deliveries. Editing preserves stale-revision rejection. Missing-record, permission, status, query and email errors retain their current semantics; PGRST202 editing guidance remains in the existing UI. These interfaces do not verify authorization, implement validation, or add transaction, durability, revision increment or receipt guarantees.
+
+### Validation and review
+
+[fixture-write-contracts.test.ts](../src/lib/cricket/fixture-write-contracts.test.ts) adds three tests covering generated insert compatibility, exact source payload inventory, scheduling nullability, operation signatures/results, transitive dependency isolation and empty runtime emission. Existing tournament-page tests provide focused consumer coverage.
+
+- Focused: **16 passed** across two files.
+- Application: **543 passed** across 73 files; all 540 checkpoint tests retained.
+- Isolated database: **24 passed**; total **567**, retaining all 564 checkpoint tests.
+- TypeScript: seven baseline diagnostics, exact output equality and zero new diagnostics.
+- No test failures or assertion/timeout changes. Existing experimental localStorage warnings remain. Shared dependency-cache access used authorized execution without dependency changes.
+
+Self-review: only new contracts/tests and roadmap are intended changes; no production rewiring, query/RPC, validation, UI, authentication, schema, dependency or deployment changes. Exactly two customer-facing editions and the existing Supabase compatibility path remain unchanged. Structural types are not runtime validation; backend conformance and atomic protocols remain unimplemented.
+
+### Remaining work and rollback
+
+Recommended next increment: assess generated-fixture operation contracts separately, without implementing generation or adapters. Remaining Phase 2 ports include playoffs, awards, presentation, assets and commit/capability/authority/outbox/feed boundaries. Phase 3 owns versioned protocols, hashes, receipts and atomic conformance.
+
+Rollback: remove only the new fixture contract/test files and revert this section and Phase 2J completion reconciliation. No data or consumer rollback required. Do not stage, commit, push or begin another increment; stop for approval.
+
+Final validation: all test commands exited 0. Production build exited 0 including SSR/Nitro and PWA generation. Existing plugin/code-splitting warnings remain. git diff --check and new-file whitespace checks passed. Generated formatting noise was restored only after content equality verification. Nothing staged, committed, pushed or deployed.
