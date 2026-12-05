@@ -1,6 +1,6 @@
 # Crease 2.0 development roadmap
 
-Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D completed, independently reviewed, committed and pushed at a62682c. Phase 2E completed, independently reviewed, committed and pushed at 9de4e33; Phase 2F completed at 27fa265; Phase 2G completed and integrated at 68fc49a; Phase 2H completed at 2c01533; Phase 2I is recorded in section 17. Phase 2 overall remains incomplete. Phase 3 has not started.**
+Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D completed, independently reviewed, committed and pushed at a62682c. Phase 2E completed, independently reviewed, committed and pushed at 9de4e33; Phase 2F completed at 27fa265; Phase 2G completed and integrated at 68fc49a; Phase 2H completed at 2c01533; Phase 2I completed at d047543; Phase 2J is implemented pending review in section 18. Phase 2 overall remains incomplete. Phase 3 has not started.**
 
 Companion: [architecture](./CREASE_2_ARCHITECTURE.md). Evidence: [existing audit](../CREASE_CODEBASE_AUDIT.md). The roadmap preserves existing UI/domain behavior and introduces independently testable adapters. It is not authorization to deploy, install dependencies or apply migrations during this documentation task.
 
@@ -823,7 +823,7 @@ Final native exit-code confirmation: npm.cmd test passed, exit 0, 526 tests acro
 
 ## 17. Phase 2I - Tournament creation/configuration write contracts
 
-Implemented from **2c01533**, awaiting review. Both main feature/local-first and the existing isolated worktree were verified at this checkpoint; only the already isolated worktree was edited. Main checkout and unrelated files remain untouched. Phase 2 is not closed.
+Completed at **d047543**, implemented from **2c01533**. Both main feature/local-first and the existing isolated worktree were verified at this checkpoint; only the already isolated worktree was edited. Main checkout and unrelated files remain untouched. Phase 2 is not closed.
 
 ### Implemented boundary
 
@@ -862,3 +862,39 @@ Next review one narrowly scoped team/roster or group contract, preserving its ac
 Rollback: remove only the two new contract/test files and revert this roadmap section and Phase 2H completion reconciliation. No consumer/data/schema rollback required. No staging, commits, pushes or deployment. Stop for review.
 
 Final validation: focused/full/database commands all exited 0. Production build exited 0, including SSR/Nitro and final PWA generation (74 precache entries). Existing tsconfig-paths, code-splitting and experimental localStorage warnings remain. git diff --check and new-file whitespace checks passed. Generated snapshot/route-tree formatting noise was restored after confirming identical content. Only the contract, test and roadmap are intended changes.
+
+
+## 18. Phase 2J - Team, roster and group operation contracts
+
+Implemented from **d047543** in the existing isolated worktree; pending approval. Phase 2 remains incomplete and Phase 3 has not started.
+
+### Boundary and compatibility
+
+[team-group-contracts.ts](../src/lib/cricket/team-group-contracts.ts) adds pure type-only team and group writer interfaces with named create, update and delete operations. Configurations reuse TournamentTeam/TournamentGroup fields, not generated database types or unrestricted patches. Team results preserve select(id).single(); group save returns the RPC UUID string, while group deletion returns an id object. Update/delete operations include both tournament and record IDs.
+
+Roster and captain/vice-captain selection remain part of the existing whole-team save; no unsupported independent roster operation is invented. Nullable persisted leadership, nullable short name/logo, player order and legacy absence are preserved. Existing editor validation still requires nonempty, distinct trimmed leaders and unique nonempty player rows. PGRST204 retains the existing migration-guidance handling. No validator or error mapping is replaced.
+
+Group create maps to the existing null-ID save; update supplies an ID. Empty membership and selected order remain valid. Members must be distinct teams in the same tournament and cannot belong to another group. The current save enables groups competition format; deletion does not imply that side effect. Team deletion retains the UI fixture restriction and existing backend group-membership cleanup; group deletion retains teams/matches. Existing not-found, membership, permission and schema errors remain unchanged.
+
+Management authorization is required, not established by IDs or these types. Backend enforcement remains authoritative. There is no new atomicity, concurrency, authority, durability, receipt or outbox guarantee. No production consumer, query, RPC, schema, UI, authentication, dependency or deployment change. Exactly two customer-facing editions and the Supabase compatibility path remain unchanged.
+
+### Validation and self-review
+
+[team-group-contracts.test.ts](../src/lib/cricket/team-group-contracts.test.ts) adds 11 tests covering compile-time generated-schema compatibility, bounded configuration keys and signatures/results, actual team-editor field inventory, legacy leader absence, player ordering and existing validation errors, transitive dependency boundaries and empty emitted runtime code.
+
+- Focused contract/team-editor/tournament-page tests: **31 passed** across three files.
+- Full application rerun: **540 passed** across 72 files, exit 0. All 529 checkpoint application tests retained.
+- Isolated database suite: **24 passed**, exit 0. Total **564**, preserving all 553 checkpoint tests.
+- TypeScript: **seven unchanged diagnostics**, exact baseline/post-change output comparison; zero new diagnostics.
+- Initial full run: 537 passed and three existing tests failed (playoff Node/jsdom parity, recoverable platform-user deletion, public tournament read-only behavior). The three files passed separately (**55 tests**), then the unchanged full suite passed. No assertions or timeouts were weakened. Intermittence remains a validation risk; no underlying cause is claimed.
+- Production build and final whitespace checks are recorded below. Shared dependency-cache access required authorized execution; no packages or Git configuration changed.
+
+Self-review confirms a type-only domain boundary with no production imports of the new contract. TypeScript structural compatibility does not validate runtime payloads or permissions; interfaces alone cannot enforce error semantics. Backend integration/concurrency guarantees remain outside these tests. Generated test/build line-ending noise is removed only after checking equality with checkpoint content; unrelated files are preserved.
+
+### Remaining work and rollback
+
+Next recommended increment: separately review narrowly scoped scheduled-fixture operation contracts against the existing revision/error semantics. Other remaining Phase 2 boundaries include generated fixtures, playoffs, awards, shared presentation, assets and explicit commit/capability/authority/outbox/change-feed responsibilities. Phase 3 owns versioned protocols, canonical hashes, receipts, epoch/sequence rules and atomic conformance; persistent adapters and credential verification remain later work. Do not start automatically.
+
+Rollback: remove only the new team/group contract and test and revert this section plus the Phase 2I completion reconciliation. No consumer, data or schema rollback is required. Nothing staged, committed, pushed or deployed; stop for approval.
+
+Final validation: production build exited 0, including SSR/Nitro and PWA generation (74 precache entries). Existing plugin/code-splitting/localStorage warnings remain. Final diff and new-file whitespace checks passed. Only the roadmap and two new contract/test files are intended changes.
