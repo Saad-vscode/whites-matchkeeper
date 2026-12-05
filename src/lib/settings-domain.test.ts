@@ -44,7 +44,7 @@ describe("Phase 2G checkpoint compatibility", () => {
     expect(resolveAnimationSettings(null).events).not.toBe(resolveAnimationSettings(null).events);
   });
   it.each(["cricket/tv-highlights", "cricket/tv-players"] as const)("keeps every event-selection declaration unchanged: %s", name => {
-    const withoutImports = (s: string) => s.replace(/^import .*;\r?\n/gm, "").trim();
+    const withoutImports = (s: string) => s.replace(/\r\n/g, "\n").replace(/^import .*;\n/gm, "").trim();
     expect(withoutImports(readFileSync(resolve("src/lib", name + ".ts"), "utf8"))).toBe(withoutImports(checkpoint[name]));
   });
   it("keeps the complete static domain graph host-free, including type edges", () => {

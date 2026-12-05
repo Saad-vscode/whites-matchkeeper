@@ -1,6 +1,6 @@
 # Crease 2.0 development roadmap
 
-Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D completed, independently reviewed, committed and pushed at a62682c. Phase 2E completed, independently reviewed, committed and pushed at 9de4e33; Phase 2F implementation is recorded in section 14. Phase 2 overall remains incomplete. Phase 3 has not started.**
+Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D completed, independently reviewed, committed and pushed at a62682c. Phase 2E completed, independently reviewed, committed and pushed at 9de4e33; Phase 2F completed at 27fa265; Phase 2G completed and integrated at 68fc49a; Phase 2H is recorded in section 16. Phase 2 overall remains incomplete. Phase 3 has not started.**
 
 Companion: [architecture](./CREASE_2_ARCHITECTURE.md). Evidence: [existing audit](../CREASE_CODEBASE_AUDIT.md). The roadmap preserves existing UI/domain behavior and introduces independently testable adapters. It is not authorization to deploy, install dependencies or apply migrations during this documentation task.
 
@@ -728,7 +728,7 @@ Next, after independent review: narrowly scope settings resolution and event-sel
 
 ## 15. Phase 2G - Pure settings resolution and event-selection isolation
 
-Implemented from **27fa265** in an isolated worktree; awaiting approval. Phase 2 overall remains incomplete. No service/repository contracts or Phase 3 implementation. The worktree initially selected main; it was switched to the exact checkpoint before edits. Original checkout, release branch and unrelated untracked files were preserved.
+Completed and integrated into feature/local-first at **68fc49a**. Implemented from **27fa265** in an isolated worktree; the following is its historical implementation record. Phase 2 overall remains incomplete. No service/repository contracts or Phase 3 implementation. The worktree initially selected main; it was switched to the exact checkpoint before edits. Original checkout, release branch and unrelated untracked files were preserved.
 
 ### Implementation and compatibility
 
@@ -755,3 +755,67 @@ Rollback: restore only the six modified production modules from 27fa265, remove 
 Recommended next increment: independent read-only Phase 2 closure/dependency assessment, then separately scope any remaining service/repository contract work. Do not begin Phase 3. No staging, commits, pushes or deployment. Stop for approval.
 
 Final build: npm.cmd run build passed (exit 0), including client, SSR/Nitro and PWA generation. Existing tsconfig-paths and inlineDynamicImports warnings remain; no build configuration changes. Final focused suite: 36 passed. Final self-review found no changes to event-selection declarations, host hooks or feature gates beyond the documented extraction boundaries.
+
+
+## 16. Phase 2H - Tournament read repository contracts
+
+Implemented from **68fc49a**, awaiting review. Phase 2 overall remains incomplete; no Phase 3 implementation. Workspace security required isolation. The tool selected main initially; the clean isolated worktree was switched to the exact checkpoint before edits. The main checkout, release branch and unrelated untracked files remain untouched.
+
+### Scope and compatibility
+
+- Added [tournament-repository.ts](../src/lib/cricket/tournament-repository.ts): type-only TournamentReadResult and TournamentReader.readTournament(tournamentId). Reuses TournamentRow, TournamentTeam, TournamentGroup, MatchRow and TournamentDelivery without duplicating generated schema types.
+- The result matches the existing hook's inferred data type exactly: nullable tournament, mutable record arrays, and boolean schemaPending. Loading/undefined and query lifecycle state are not repository results. Errors reject rather than becoming partial success.
+- Public data remains public even when consumed by a management page. Returned records grant no management/scoring rights. Existing is_tournament_owner/can_score checks and backend enforcement remain separate. No private management read contract is invented.
+- Separate Supabase reads do not constitute a transactionally consistent snapshot. There is no new revision, cursor, consistency claim or authority grant.
+- Existing order is retained: teams/matches by id, groups by name, deliveries by match_id/innings/seq in successive 50-match batches. Missing tournaments remain null; missing competition_format or groups-schema errors PGRST205/42P01 retain schemaPending fallback. The nominal type does not validate incomplete legacy wire rows.
+- No hook wiring, query, UI, auth, transport, dependency, schema, storage or runtime changes. Exactly two customer-facing editions remain unchanged; Supabase compatibility is not a third edition.
+
+### Tests and self-review
+
+[tournament-repository.test.ts](../src/lib/cricket/tournament-repository.test.ts) adds 12 tests: compile-time exact hook-result and reader-signature equality, missing tournament, legacy row preservation, both groups fallback codes, record/order preservation, five fetch-error cases, and transitive static dependency checks plus empty runtime output. Tests execute the existing hook query function with mocked host dependencies; they are not a new repository adapter. Compact runtime fixtures deliberately exercise incomplete legacy records; full shape compatibility is checked by TypeScript.
+
+Self-review confirms only the new contract/test and roadmap are intended changes. The contract imports only pure domain types, emits no runtime implementation and has no production consumers. Existing pagination and public-management UI tests remain in the focused run. No assertion or timeout changes.
+
+### Remaining contract inventory and phase boundary
+
+| Area | Remaining Phase 2 responsibility | Phase 3 or later responsibility |
+|---|---|---|
+| Tournament management | Operation-specific read/write boundaries for creation/settings, teams/rosters/groups, fixtures/scorer assignment, playoff context/draw/progression/tie decisions, awards and shared presentation. Avoid generic unrestricted CRUD. | Versioned command/event payloads and authoritative acceptance semantics. |
+| Atomic commit | Declare all-or-nothing ownership of raw state, revision, receipt, audit/event and outbox; no external I/O inside acceptance; notify only after commit. | Canonical hashes, duplicate ID/hash handling, receipt formats, sequence/epoch checks, rollback conformance and test-only transactional models. Persistent adapters later. |
+| Capability/authority | Explicit actor, installation, tournament scope, operation and verified policy/authority inputs; not UI booleans. | Phase 3 authority protocol; Phase 4 signed credential verification and authorization policy. |
+| Assets | Scoped asset identity/metadata and retrieval contract, separate from renderer URLs and browser File objects. | Local asset storage, transfer, availability/preflight and recovery adapters. |
+| Outbox/change feed | Separate accepted durable events, pending client commands, post-commit observation and publication. | Ordering, cursors, deduplication and acknowledgment protocols in Phase 3; publisher/recovery implementations later. |
+
+Existing ScoringTransport is still a cloud transport seam, not a transactional repository. The device draft queue is not a durable accepted-event outbox, and realtime cache invalidation is not a replayable feed. Device preferences and online-only platform administration stay outside ordinary tournament writes.
+
+### Validation and limitations
+
+Validation results are recorded below. Type assertions require the compiler; Vitest transpilation alone cannot establish compatibility. No production database was accessed. Mocked query tests do not prove backend permissions, concurrent snapshot consistency or real-device behavior. Static import checks are architectural guardrails, not a security sandbox.
+
+### Rollback and next increment
+
+Before commit, remove only the two new contract/test files and revert this section and the Phase 2G status reconciliation. No data-format, consumer, database or adapter rollback is needed. Preserve unrelated files.
+
+Next, after independent review: inventory exact existing tournament mutation input/result/error contracts and choose one operation-specific boundary. Do not implement atomic protocols or broad service frameworks automatically. Phase 2 closure still requires the remaining reviewed ports. No staging, commits, pushes or deployment; stop for approval.
+
+Validation record:
+
+- Focused repository/pagination/public-management tests: 27 passed across three files (12 new contract tests).
+- Full application suite with unchanged source represented as LF working copies: 526 passed across 70 files; all 514 checkpoint application tests preserved. Native exit-code confirmation recorded in the final check below.
+- Isolated database suite: 24 passed. Total: 550, preserving all 538 checkpoint tests.
+- TypeScript: seven baseline diagnostics, zero new; full baseline/post-change output comparison identical. The inferred result equality assertion compiles.
+- Production build: confirmed exit 0; client, SSR/Nitro and PWA generation passed, with 74 final precache entries. Existing plugin and code-splitting warnings remain.
+- Initial full run: 524 passed, two existing Phase 2G source-parity tests failed. Focused reproduction identified CRLF checkout bodies versus LF embedded fixtures in settings-domain.test.ts. Normalizing only the two unchanged working-copy source files to LF made the full suite pass; no assertions, timeout settings, Git configuration or committed source content were changed. Checkout formatting was restored afterward. At that point fresh CRLF checkouts retained the test portability limitation; the separately approved validation follow-up below resolves it.
+- PowerShell stderr redirection reported NativeCommandError for existing warning output despite passing suite/build summaries. Build was repeated with explicit native exit-code propagation and passed. This is disclosed separately from test failures.
+- Initial sandbox invocation could not write the shared dependency Vite cache; authorized execution used the existing dependency installation without package/lockfile changes.
+
+Final native exit-code confirmation: npm.cmd test passed, exit 0, 526 tests across 70 files. Final git diff --check and new-file whitespace checks passed. Only the two new contract/test files and roadmap remain as intended changes; temporary checkout-formatting changes were restored.
+
+### Phase 2H validation follow-up (5 December 2026)
+
+- Changed only the shared normalization helper used by the two existing source-parity cases in settings-domain.test.ts: normalize CRLF to LF on both inputs before the existing import removal and trim. Exact comparison of all remaining source is retained; no broad whitespace stripping or assertion weakening.
+- Focused settings and tournament repository tests: **32 passed across two files**, exit 0.
+- Full npm.cmd test on the normal Windows checkout: **526 passed across 70 files**, exit 0, 70.44 seconds. No temporary source line-ending conversions, timeout changes or Git configuration changes. Before/after SHA-256 checks confirm both compared production sources remain byte-for-byte identical, with CRLF endings.
+- No intermittent test failures. The initial sandbox invocation could not write the shared dependency cache; the authorized rerun passed. Existing experimental localStorage warnings remain.
+- Quick self-review and git diff --check passed. Existing Phase 2H contract/test files and unrelated files are preserved. Database/build/compiler checks were not repeated for this test-only follow-up; their earlier Phase 2H results remain recorded above. No staging, commit, push, deployment or further phase work.
+- Rollback of this follow-up: revert only the one normalization-helper change and this follow-up record/status clarification.
