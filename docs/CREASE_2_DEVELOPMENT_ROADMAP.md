@@ -1,6 +1,6 @@
 # Crease 2.0 development roadmap
 
-Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D completed, independently reviewed, committed and pushed at a62682c. Phase 2E completed, independently reviewed, committed and pushed at 9de4e33; Phase 2F completed at 27fa265; Phase 2G completed and integrated at 68fc49a; Phase 2H is recorded in section 16. Phase 2 overall remains incomplete. Phase 3 has not started.**
+Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D completed, independently reviewed, committed and pushed at a62682c. Phase 2E completed, independently reviewed, committed and pushed at 9de4e33; Phase 2F completed at 27fa265; Phase 2G completed and integrated at 68fc49a; Phase 2H completed at 2c01533; Phase 2I is recorded in section 17. Phase 2 overall remains incomplete. Phase 3 has not started.**
 
 Companion: [architecture](./CREASE_2_ARCHITECTURE.md). Evidence: [existing audit](../CREASE_CODEBASE_AUDIT.md). The roadmap preserves existing UI/domain behavior and introduces independently testable adapters. It is not authorization to deploy, install dependencies or apply migrations during this documentation task.
 
@@ -759,7 +759,7 @@ Final build: npm.cmd run build passed (exit 0), including client, SSR/Nitro and 
 
 ## 16. Phase 2H - Tournament read repository contracts
 
-Implemented from **68fc49a**, awaiting review. Phase 2 overall remains incomplete; no Phase 3 implementation. Workspace security required isolation. The tool selected main initially; the clean isolated worktree was switched to the exact checkpoint before edits. The main checkout, release branch and unrelated untracked files remain untouched.
+Completed at **2c01533**, including the Windows line-ending validation follow-up. Implemented from **68fc49a**; the following is the historical record. Phase 2 overall remains incomplete; no Phase 3 implementation. Workspace security required isolation. The tool selected main initially; the clean isolated worktree was switched to the exact checkpoint before edits. The main checkout, release branch and unrelated untracked files remain untouched.
 
 ### Scope and compatibility
 
@@ -819,3 +819,46 @@ Final native exit-code confirmation: npm.cmd test passed, exit 0, 526 tests acro
 - No intermittent test failures. The initial sandbox invocation could not write the shared dependency cache; the authorized rerun passed. Existing experimental localStorage warnings remain.
 - Quick self-review and git diff --check passed. Existing Phase 2H contract/test files and unrelated files are preserved. Database/build/compiler checks were not repeated for this test-only follow-up; their earlier Phase 2H results remain recorded above. No staging, commit, push, deployment or further phase work.
 - Rollback of this follow-up: revert only the one normalization-helper change and this follow-up record/status clarification.
+
+
+## 17. Phase 2I - Tournament creation/configuration write contracts
+
+Implemented from **2c01533**, awaiting review. Both main feature/local-first and the existing isolated worktree were verified at this checkpoint; only the already isolated worktree was edited. Main checkout and unrelated files remain untouched. Phase 2 is not closed.
+
+### Implemented boundary
+
+[tournament-write-contracts.ts](../src/lib/cricket/tournament-write-contracts.ts) contains pure type-only TournamentConfiguration, CreateTournamentInput, TournamentWriteResult and named TournamentCreator/TournamentConfigurationUpdater interfaces. No production consumer is rewired.
+
+The 12 base fields match the current form payload. Seven detail fields remain optional to preserve the conditional legacy-schema payload; omission differs from null. Creation adds created_by from authenticated identity. Results preserve select(id).single() rather than claiming a full row, receipt, revision or durable acknowledgment. Rules reuse existing JSON typing, including custom keys; enum strings and nullable fields are not narrowed. The contract is a bounded field surface, not a runtime exact-object validator.
+
+Name trimming/nonempty validation, chronological dates, numeric controls, preserving existing rules and feature-restricted branding remain caller/backend responsibilities. Current creation requires getUser and backend authorization; configuration updates require separate management authorization. An input subject/id is not verified authority. Existing errors reject and retain message/code; the form still shows its existing generic fallback for unknown errors. No local authorization, transactional commit, idempotency, outbox or authority guarantee is implemented.
+
+### Inspected operation inventory (remaining operations are not implemented)
+
+| Operation | Existing input/result | Validation, permissions and errors |
+|---|---|---|
+| Creation/configuration | Form base fields plus conditional details; creation adds created_by; update filters tournament id; both select id | Nonblank trimmed name, date order, branding restrictions; authenticated creator and backend policies. Owner/admin management is subject to account access and tournament disabled/archived/deleted restrictions. Auth/query errors retain messages; unknown failure gets existing save fallback. |
+| Team/roster | Name, nullable short/logo, color, validated players/captain/vice-captain; create adds tournament id, update filters team and tournament; selects id | validatePlayerRows, nonblank name; backend ownership. PGRST204 maps to leadership-schema guidance; other errors preserved. |
+| Groups | save_tournament_group: tournament, nullable group id, name, selected team ids; caller ignores result | Nonblank name, UI excludes teams assigned elsewhere; RPC enforces permissions/validity. Errors use existing errorText. Deletion remains separate from saving. |
+| Manual fixtures | Insert owner/tournament/team ids, copied team names/players, format/rules/stage, nullable date/time/venue; returns id | Distinct eligible teams, valid stage/group, sufficient roster. Separate assign_scorer(match,email) can fail AFTER fixture creation; do not promise atomicity. |
+| Scheduled fixtures | edit_scheduled_match(match,expected score revision,date,time,venue); delete_scheduled_match(match); callers use success/error | Backend schedule/ownership/revision checks; edit PGRST202 maps to migration guidance. Existing generated-type diagnostic remains unchanged. |
+| Generated fixtures | create_generated_fixtures(tournament,group,mode,target,context token,pairs,request id); returns ids, null normalized to [] | Owner check, stale preview token, request reuse/hash conflict, team-count/pairing/target validation. Missing RPC codes PGRST202/42883 map to migration guidance. Existing backend guarantees are not generalized to new contracts. |
+| Playoffs | save_playoff_draw(tournament,draw,approve,token); decide_playoff_tie(tournament,node,team,reason,token); callers refresh; sync_playoff_fixtures returns count | Ownership/context token and domain validity remain backend concerns; sync requires approved draw and calculated ready/conflict nodes. PGRST202/42883/42P01 map to migration guidance. |
+| Awards | publish_match_award(match,expected score revision); caller refetches award | UI rejects no performance data or uncredited fielding; backend permission/revision validation remains authoritative. Existing messages preserved. |
+| Shared presentation | set_tournament_presentation(tournament,playing,seconds); void then refetch | Owner OR authorized scorer; seconds 5-10, non-null flags, completed final before playing. Existing UI feature gates and generic connection/migration failure message remain. |
+
+Evidence: [form](../src/components/cricket/tournament-form.tsx), [team/group/fixture actions](../src/components/cricket/tournament-actions.tsx), [scheduled editor](../src/components/cricket/scheduled-match-editor.tsx), [fixture API](../src/lib/cricket/fixture-generator-api.ts), [playoff hook](../src/lib/cricket/use-playoffs.ts), [playoff UI](../src/components/cricket/playoffs.tsx), [award UI](../src/components/cricket/match-award.tsx), [presentation control](../src/components/cricket/honours-control.tsx), and existing migrations inspected read-only. Client-side checks are not a substitute for RLS/RPC authorization.
+
+### Validation and self-review
+
+Three focused contract tests check insert/update structural compatibility, bounded keys/nullability/signatures, AST comparison with the real form field inventory, pure dependency graph and empty emitted runtime implementation. Existing form tests supply behavior coverage. Focused run: **7 passed across two files**. Full application run: **529 passed across 71 files**. Isolated database tests: **24 passed**. Total **553**, preserving all 550 checkpoint tests. TypeScript output matches the seven baseline diagnostics exactly, zero new. Initial test startup hit sandbox Vite-cache permissions; authorized reruns passed without assertion or timeout changes. Build and final whitespace results are recorded below.
+
+Self-review: no production queries, RPCs, schemas, authentication, UI, transport, dependencies or implementations changed. Exactly two customer-facing editions and the Supabase compatibility path remain unchanged. Types do not validate wire data or establish permission, durability or consistency. Structural assignability permits extra properties through variables, so future implementations still need explicit validation and payload selection.
+
+### Remaining work and rollback
+
+Next review one narrowly scoped team/roster or group contract, preserving its actual error and permission requirements. Remaining Phase 2 ports include fixtures, playoffs, awards, presentation, asset access and explicit commit/capability/authority/outbox/feed boundaries. Phase 3 owns versioned commands/events, canonical hashing, receipts, epoch/sequence rules and atomic conformance; adapters and credential verification belong to later phases. Do not begin them automatically.
+
+Rollback: remove only the two new contract/test files and revert this roadmap section and Phase 2H completion reconciliation. No consumer/data/schema rollback required. No staging, commits, pushes or deployment. Stop for review.
+
+Final validation: focused/full/database commands all exited 0. Production build exited 0, including SSR/Nitro and final PWA generation (74 precache entries). Existing tsconfig-paths, code-splitting and experimental localStorage warnings remain. git diff --check and new-file whitespace checks passed. Generated snapshot/route-tree formatting noise was restored after confirming identical content. Only the contract, test and roadmap are intended changes.
