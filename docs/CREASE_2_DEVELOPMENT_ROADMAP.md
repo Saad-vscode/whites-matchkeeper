@@ -1,6 +1,6 @@
 # Crease 2.0 development roadmap
 
-Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D completed, independently reviewed, committed and pushed at a62682c. Phase 2E completed, independently reviewed, committed and pushed at 9de4e33; Phase 2F completed at 27fa265; Phase 2G completed and integrated at 68fc49a; Phase 2H completed at 2c01533; Phase 2I completed at d047543; Phase 2J completed at 40e79e4; Phase 2K completed at 343c76b; the combined remaining operation-contract milestone is recorded in section 20. Phase 2 overall remains incomplete. Phase 3 has not started.**
+Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D completed, independently reviewed, committed and pushed at a62682c. Phase 2E completed, independently reviewed, committed and pushed at 9de4e33; Phase 2F completed at 27fa265; Phase 2G completed and integrated at 68fc49a; Phase 2H completed at 2c01533; Phase 2I completed at d047543; Phase 2J completed at 40e79e4; Phase 2K completed at 343c76b; the operation-contract milestone completed at f0651df; foundation contracts in section 21 await independent architectural review. Phase 2 overall remains incomplete. Phase 3 has not started.**
 
 Companion: [architecture](./CREASE_2_ARCHITECTURE.md). Evidence: [existing audit](../CREASE_CODEBASE_AUDIT.md). The roadmap preserves existing UI/domain behavior and introduces independently testable adapters. It is not authorization to deploy, install dependencies or apply migrations during this documentation task.
 
@@ -933,7 +933,7 @@ Final validation: all test commands exited 0. Production build exited 0 includin
 
 ## 20. Combined remaining Phase 2 operation-contract milestone
 
-Implemented from **343c76b**, pending approval. The existing isolated worktree was already at the checkpoint with only unrelated temporary files. Phase 2K is complete. This milestone completes the requested operation-contract inventory, NOT Phase 2 architectural foundations or Phase 3.
+Completed at **f0651df**, implemented from **343c76b**. The existing isolated worktree was already at the checkpoint with only unrelated temporary files. Phase 2K is complete. This milestone completes the requested operation-contract inventory, NOT Phase 2 architectural foundations or Phase 3.
 
 ### Implemented scope and evidence
 
@@ -960,3 +960,80 @@ The remaining Phase 2 work is a separately reviewed architectural-foundation inc
 Rollback: remove only the two new contract files and their test, revert this section and Phase 2K reconciliation. No consumer, schema or data rollback. Preserve unrelated files. Nothing staged, committed, pushed or deployed; stop for approval.
 
 Final validation: application suite **549 passed across 74 files**, isolated database suite **24 passed**, total **573**, preserving all 567 checkpoint tests. Both full suites ran once at the end and exited 0, with no failures or assertion/timeout changes. Production build exited 0 including SSR/Nitro and PWA generation. Existing plugin/code-splitting and experimental localStorage warnings remain. TypeScript output equality confirmed seven unchanged diagnostics. git diff --check and new-file whitespace checks passed. Generated formatting noise was restored only after checkpoint-content equality verification. Shared dependency access used authorized execution; no dependency or Git configuration changes.
+
+
+## 21. Phase 2 architectural foundation contracts
+
+Implemented from **f0651df** in the existing isolated worktree, pending independent architectural review. The operation-contract milestone is completed at that checkpoint. Phase 2 is NOT fully approved; Phase 3 has not started.
+
+### Boundaries
+
+[authority-foundation-contracts.ts](../src/lib/authority-foundation-contracts.ts) adds type-only request/authorization, atomic acceptance, accepted-event outbox, publication and private replay/observation contracts. Existing operation parameter tuples are reused rather than copied or widened into record patches. No runtime implementation or production wiring is added.
+
+| Boundary | Required responsibility | Explicit exclusions |
+|---|---|---|
+| CapabilityVerifier | Authenticate actor/installation; resolve tournament/entity membership; verify operation-specific capability, entitlement and current policy/authority; bind evidence to exact request. Scoring distinguishes ball/undo/edit/state. | Caller identities, UI flags and structural TypeScript brands are not proof; no verifier/credential format implemented. |
+| AtomicCommitBoundary | Prepare immutable validated request/read-set; recheck evidence, current policy, durable authority and expected state inside acceptance; commit raw state, revisions, receipt, audit/event and outbox together; complete only at host transaction completion. | No network/observer callbacks inside transaction, no computed cricket totals, no new envelope/hash/receipt/epoch/sequence format. |
+| PostCommitNotifications | Wake observers only after commit; failures do not undo accepted state. | Not durable delivery or replay; no publication dependency on scoring. |
+| AcceptedEventOutbox / OutboxPublisher | Durable pending accepted events; publish separately; acknowledge only verified durable receiver acceptance bound to scope/exact records. Preserve backlog when publication denied. | Not the existing ScoreDraft.queue of unaccepted commands. No standalone append outside acceptance, no acknowledgement from send attempt/Redis update, no audit deletion. |
+| PrivateChangeFeed | Scoped authorized bounded replay, opaque cursor, explicit invalid/expired cursor failure, post-commit wake-up observation and idempotent unsubscribe. | Not public spectator data, realtime cache invalidation or a cursor format. Observe can miss/coalesce; replay/reconnect closes gaps. |
+
+Opaque handles keep Phase 3 representations open; they are compile-time separation, not runtime security or usable wire records. prepare must snapshot/bind mutable incoming tuples rather than retain caller references. commit must revalidate even previously verified evidence to prevent stale authorization/read-set acceptance. Unknown commit outcome requires future receipt recovery; a rejected Promise alone does not prove rollback. Limits must be validated as positive/bounded by future implementations. Cursor scope/authority checks and acknowledgement binding are runtime obligations.
+
+### Reconciliation with existing ports and adapters
+
+- Tournament creation/configuration, teams/rosters/groups, manual/scheduled/generated fixtures, scorer assignment, playoffs, award publication and presentation all appear in the typed mutation inventory with unchanged input tuples. Their existing public return shapes remain unchanged; future service adapters translate internal receipts/results without rewriting today's interfaces. Read methods are not canonical writes. No-op playoff progression must not invent an accepted event.
+- Existing ScoringTransport retains its cloud error/data union and expected match revision. The foundation uses its pure ScoreOperation shape through scoring-types, not the browser-dependent offline module. Existing patch compatibility is not permission to apply unrestricted fields: trusted validation must enforce operation kind/allowed fields. Existing queue retry/conflict behavior is unchanged.
+- Public TournamentReader, playoff context, award and presentation reads remain separate public paths. They do not confer synchronization access. PrivateChange contains opaque private data and must never be fed directly to spectator projection output. Public projection redaction must remove identity/email/credential/administrative data. A public projection payload/schema is not invented here.
+- AssetReader retains tournament/team scope checks and current-installation horn semantics. Public logos and local device audio do not imply private tournament-feed access; device audio preferences are not canonical tournament commits. No new asset writes or permission model are invented.
+- Exactly two customer-facing editions remain: **Mobile PWA with IndexedDB** and **Desktop & TV with local PostgreSQL**. Cloud is the existing Supabase compatibility/authority path, not a third edition. Both local adapters must satisfy the same acceptance obligations, without cloud availability on scoring/commit paths.
+- Mobile preparation can happen outside the transaction, but durable checks/writes must fit one active read-write transaction without unrelated awaits. PostgreSQL must use one scoped transaction and appropriate locks/isolation; deterministic lock order and expected-state checks must prevent concurrent stale acceptance. Neither adapter is implemented.
+
+### Unresolved decisions / future conformance gates
+
+Before persistent adapters are adopted, Phase 3 must define receipt/revision/event encodings, deduplication/hash rules, sequence/epoch enforcement, cursor retention/checkpoint recovery and receiver acknowledgement verification. Creation needs an explicit mapping from proposed local tournament ID/create-own delegation to the current cloud-generated-ID path. Existing standalone cloud matches require an explicit compatibility scope decision before local tournament-only acceptance; they are not silently assigned a tournament. Clock/expiry/revocation, capability policy and authority transfer/recovery remain separately reviewed work. Contract brands alone cannot prevent malicious casts or deserialization; trusted implementations must authenticate and scope every call.
+
+Required future tests for BOTH adapters (not claimed by this milestone):
+
+1. Inject failure after each state/revision/receipt/audit/outbox write; verify complete rollback, no notice/publication and unchanged prior revision. Crash/reopen around transaction completion and recover unknown outcomes by receipt.
+2. Race two writers against the same base revision; permit only valid acceptance, reject stale preparation without lost updates. Exercise cross-match tournament dependencies, authority changes and permission revocation between prepare/commit.
+3. Reject forged credentials/brands, actor/install/scope substitution, cross-tournament entity IDs, operation-kind escalation and mutated prepared inputs. Verify read/publish capability separation and stop observation after revocation.
+4. Lose network and acknowledgements, restart publisher and retry: accepted local data remains available and pending; acknowledgement must match receiver durable acceptance and exact scope/records. Test retention without deleting audit history.
+5. Replay after disconnected/coalesced notifications, subscribe/read races and restarts; reject cross-scope/obsolete cursors rather than silently skipping. Verify public projection redaction and no private feed exposure.
+6. Preserve cloud compatibility including separate fixture/scorer operations and every existing result/error/fallback; no tests may assume a new interface retroactively makes old calls atomic.
+
+### Validation / Phase 2 exit assessment
+
+[authority-foundation-contracts.test.ts](../src/lib/authority-foundation-contracts.test.ts) adds six tests: complete mutation signature compatibility, untrusted/evidence separation with negative compile checks, atomic-result/notification separation, queue/outbox and acknowledgement distinctions, private cursor/observation boundaries, transitive host-free imports and empty emitted runtime. Focused foundation/operation/scoring-transport tests: **20 passed**. TypeScript baseline/final output exactly matches seven existing diagnostics; zero new. These are structural/architectural tests, not simulated proofs of database atomicity or authorization.
+
+Exit assessment: pure extraction and operation inventory are checkpointed; foundation responsibility contracts are now supplied for review; production compatibility is retained with no rewiring. Future runtime conformance and unresolved protocol/adapter decisions remain explicitly deferred. **Independent architectural review is outstanding; do not mark Phase 2 fully approved.** No independent review is claimed by the self-review.
+
+Self-review covered operation coverage, scope/identity separation, accepted-event vs pending-command distinction, no network in acceptance, public/private feed separation, both local database models and Phase 3 exclusions. No schemas, migrations, dependencies, UI, authentication behavior, production transports or adapters changed.
+
+Rollback: remove only the foundation contract/test and revert this section plus operation-checkpoint reconciliation. No consumer, schema or data rollback. Preserve unrelated files. No staging, commit, push, deployment or Phase 3 implementation.
+
+Final validation: **555 application tests across 75 files + 24 isolated database tests = 579 passed**, retaining all 573 checkpoint tests. Focused, full application and database commands exited 0 with no failures or assertion/timeout changes. TypeScript output equality confirms exactly seven baseline diagnostics and zero new. Production build exited 0 including SSR/Nitro and PWA generation. Existing experimental localStorage/plugin/code-splitting warnings remain. git diff --check and new-file whitespace checks passed; generated formatting noise was restored only after checkpoint-content equality. Shared dependency-cache execution was authorized, with no dependency or Git configuration changes. Only the foundation contract/test and roadmap are intended changes.
+
+
+### Architectural review corrections (6 December 2026)
+
+The read-only completion review found missing business-result propagation, missing no-change outcome and unclear opaque-handle composition. These corrections preserve all uncommitted foundation work from f0651df; independent architectural approval remains outstanding.
+
+- OperationResults derives every existing writer's awaited return type, with scoring success reusing ScoreSnapshot (the existing transport success data), not the transport error union. Generic operation identity is retained through UntrustedMutation, PreparedCommit and CommitOutcome. Committed results contain the exact operation-specific business result alongside opaque receipt/revision/notice handles. There is no result decoding side channel, unsafe cast or duplicated result shape. Existing production contracts/consumers are untouched.
+- CommitOutcome distinguishes committed, no-change and indeterminate completion. No-change is available only for existing syncPlayoffs no-ops; it returns the existing zero business result after authorization, authority and read-set revalidation, without state/revision/receipt/event/outbox writes or a notification. Other operations cannot silently skip acceptance. Preparation alone does not establish a final no-op against stale state. Expected validation/confirmed-rollback rejection remains failure, not no-change. Indeterminate completion exposes neither a fabricated result nor committed artifacts and requires future receipt recovery; unexpected host exceptions are not automatically proof of rollback.
+- Trusted host composition owns issuance/resolution of verifier, prepared, authority, outbox, publication and feed handles. Receivers must validate issuer/instance compatibility and exact immutable request, actor, installation, scope, authority and read-set binding. Foreign, forged, stale or incompatible handles must be rejected. Shared TypeScript brands do not authenticate ownership. Handles cannot cross unrelated compositions or survive restart by deserialization/casting; validated rehydration/recovery remains future protocol work.
+
+Three additional positive/negative compatibility tests cover all existing result types and scoring success; generic prepare/commit inference and wrong-result/wrong-operation substitution; no-change without receipt/notification and uncertainty without a business result. All six previous foundation tests remain, with signature assertions updated for the corrected contract. Focused tests: **23 passed across three files**. TypeScript comparison: exactly seven unchanged baseline diagnostics and zero new.
+
+Self-review: no runtime machinery, adapters, credential verification, production rewiring, migrations or dependencies added. The two customer-facing editions and Supabase compatibility remain unchanged. An independently managed Supabase project remains a future cloud-integration objective, not part of these contracts or this correction. Runtime ownership, atomicity, no-change write suppression, rollback and recovery still require the previously documented conformance tests. Phase 3 receipt formats/hashes/deduplication/epochs/sequences remain deferred. Stop for final independent architectural review; Phase 2 is not marked approved.
+
+Rollback of this follow-up: revert only the result/outcome generic additions, handle-ownership documentation, associated test adjustments/additions and this subsection; retain the pre-existing foundation milestone and unrelated files.
+
+Correction validation: **558 application tests across 75 files + 24 isolated database tests = 582 passed**, preserving all 579 previous tests. Focused **23 passed**. All test commands exited 0; no intermittent failures or assertion/timeout changes. TypeScript baseline comparison is identical (seven existing diagnostics, zero new). Production build exited 0 including SSR/Nitro and PWA generation; existing plugin/code-splitting/localStorage warnings remain. Final git diff --check and new-file whitespace checks passed. Generated snapshot/route-tree formatting noise restored only after content equality verification. No staging, commits, pushes or deployment. Ready for final independent architectural review, not marked approved.
+
+
+### Final review blocker correction (6 December 2026)
+
+The final independent review identified one remaining Phase 2 blocker: no-change playoff progression still admitted nonzero numbers. NoChangeResult now requires literal 0; committed syncPlayoffs results remain number. The existing type assertion is narrowed, committed-number compatibility is asserted, and a negative compile-time test rejects a nonzero no-change result.
+
+Validation: all 9 focused foundation tests passed. TypeScript output matches the seven saved baseline diagnostics exactly, with zero new diagnostics (including no unused negative-test directive). Tracked and new-file whitespace checks passed. The prior 582-test and build/PWA evidence remains historical; full build/database validation was not repeated for this type-only correction. The final review's sole blocker is resolved; no Phase 3 work was begun. No unrelated source changes, staging, commits, pushes or deployment.
