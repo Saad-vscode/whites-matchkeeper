@@ -26,9 +26,9 @@ const ns = nullable(str), ids = list(str), strings = list(str);
 const configuration = { name:str, short_name:ns, primary_color:str, accent_color:str, logo_url:ns, overs:num, balls_per_over:num, players_per_team:num, rules:json, points_win:num, points_tie:num, points_loss:num };
 const details = { points_no_result:num, location:ns, description:ns, start_date:ns, end_date:ns, competition_format:str, ranking_rule:str };
 const teamFields = { name:str, short_name:ns, color:str, logo_url:ns, players:strings, captain:ns, vice_captain:ns };
-const tournament = object({ ...configuration, ...details, id:str, created_at:str, created_by:str, platform_archived:bool, platform_deleted_at:ns, platform_disabled:bool, platform_hidden:bool });
-const team = object({ ...teamFields, id:str, tournament_id:str, created_at:str });
-const group = object({ id:str, tournament_id:str, created_at:str, name:str, team_ids:ids });
+export const tournament = object({ ...configuration, ...details, id:str, created_at:str, created_by:str, platform_archived:bool, platform_deleted_at:ns, platform_disabled:bool, platform_hidden:bool });
+export const team = object({ ...teamFields, id:str, tournament_id:str, created_at:str });
+export const group = object({ id:str, tournament_id:str, created_at:str, name:str, team_ids:ids });
 const matchFields = {
   balls_per_over:num, created_at:str, created_by:str, id:str, live:json, match_date:ns,
   name:str, overs:num, platform_archived:bool, platform_deleted_at:ns, platform_disabled:bool,
@@ -37,13 +37,14 @@ const matchFields = {
   team_b:str, team_b_id:ns, team_b_players:strings, tie_break_toss_winner:ns,
   toss_decision:ns, toss_winner:ns, tournament_id:ns, updated_at:str, venue:ns,
 };
-const match = object(matchFields);
+export const match = object(matchFields);
 const wicket = object({ kind:choice("bowled","caught","lbw","stumped","hit_wicket","run_out","retired_out","retired_hurt","obstructing"), playerOut:str }, { fielder:ns, runOutType:choice("direct","assisted"), assistedBy:ns });
 const deliveryFields = { id:str, innings:choice(1,2,3,4), seq:revision, striker:str, non_striker:str, bowler:str, runs_bat:num, extra_type:choice("none","wide","noball","bye","legbye","penalty"), extras:num, wicket:nullable(wicket) };
-const delivery = object(deliveryFields);
+export const delivery = object(deliveryFields);
 const slot: Check = v => v === null || object({team:str})(v) || object({from:str,result:choice("winner","loser")})(v);
 const draw = object({ format:choice("ipl","single"), seeds:strings, nodes:list(object({id:str,title:str,round:revision,a:slot,b:slot})), decisions:record(object({team:str,reason:str,revision})) });
-const context = object({ tournament, teams:list(team), groups:list(group), matches:list(match), deliveries:list(object({...deliveryFields,match_id:str})), playoff:nullable(object({tournament_id:str,draw,approved:bool,revision})), token:str });
+export const playoff = object({tournament_id:str,draw,approved:bool,revision});
+const context = object({ tournament, teams:list(team), groups:list(group), matches:list(match), deliveries:list(object({...deliveryFields,match_id:str})), playoff:nullable(playoff), token:str });
 const fixture = object({ token:str, group:object({id:str,name:str,team_ids:ids}), tournament:object({id:str,players_per_team:num}), teams:list(object({id:str,name:str,players:strings})), matches:list(object({id:str,team_a_id:ns,team_b_id:ns,status:str,rules:json})) });
 const manual = object({ created_by:str,tournament_id:ns,team_a_id:ns,team_b_id:ns,name:str,team_a:str,team_b:str,team_a_players:strings,team_b_players:strings,players_per_team:num,overs:num,balls_per_over:num,rules:json,match_date:ns,scheduled_time:ns,venue:ns });
 const score = object({id:uuid,kind:choice("ball","undo","edit","state"),delivery:nullable(delivery),patch:object({},matchFields),reason:str});

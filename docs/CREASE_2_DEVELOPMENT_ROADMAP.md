@@ -1,6 +1,6 @@
 # Crease 2.0 development roadmap
 
-Checkpoint reconciliation: **Phase 2A committed at 7553533; Phase 2B completed, reviewed and committed at 72e7926. Phase 2C completed, reviewed and committed at 696c454; its validation is recorded in section 11. Phase 2D completed, independently reviewed, committed and pushed at a62682c. Phase 2E completed, independently reviewed, committed and pushed at 9de4e33; Phase 2F completed at 27fa265; Phase 2G completed and integrated at 68fc49a; Phase 2H completed at 2c01533; Phase 2I completed at d047543; Phase 2J completed at 40e79e4; Phase 2K completed at 343c76b; the operation-contract milestone completed at f0651df; foundation contracts in section 21 await independent architectural review. Phase 2 overall remains incomplete. Phase 3 has not started.**
+Checkpoint reconciliation: **Phases 1–4 are complete at the approved `d52aeb8` checkpoint on `feature/local-first`.** Phase 2 foundations are checkpointed at `27e3fd1` and Phase 3 protocols at `366893d`. The Phase 4 receipt corrections are included in `d52aeb8`; their 750 application and 24 database tests form the 774-test Phase 5 baseline. Earlier pending-review statements record the status when written, not the current checkpoint. [Phase 5 Mobile IndexedDB](./PHASE_5_INDEXEDDB.md) is implemented for independent architectural and persistence review but not activated in production. Phase 6 has not started.
 
 Companion: [architecture](./CREASE_2_ARCHITECTURE.md). Evidence: [existing audit](../CREASE_CODEBASE_AUDIT.md). The roadmap preserves existing UI/domain behavior and introduces independently testable adapters. It is not authorization to deploy, install dependencies or apply migrations during this documentation task.
 
@@ -86,6 +86,8 @@ Each numbered phase should be split into pull-request-sized increments. “Rollb
 
 ### Phase 4 — Offline authorization and licence verifier
 
+**Status:** completed at `d52aeb8`, including the reviewed baseline's receipt corrections. Production or staging activation issuance is not included; the [authorization foundations](./PHASE_4_AUTHORIZATION.md) still define the remaining activation and device-security gates.
+
 **Scope:** implement pure signed-credential verification and local authorization state machine using test keys, then staging-only activation issuance after review. Supabase remains identity provider. Distinguish licence, capability, authority and publisher credentials.
 
 **Existing modules:** [Google auth](../src/lib/google-auth.ts), [auth route](../src/routes/auth.tsx), [protected route](../src/routes/_authenticated/route.tsx), [account gate](../src/components/account-access-gate.tsx), [feature access](../src/lib/feature-access.ts), [platform roles](../src/lib/platform-admin.ts), [auth tests](../src/test/auth-routing.test.ts), [account gate tests](../src/test/account-access-gate.test.tsx).
@@ -97,6 +99,8 @@ Each numbered phase should be split into pull-request-sized increments. “Rollb
 **Rollback:** keep local activation disabled; cloud flow unchanged. Never deploy an unfinished verifier as a permissive fallback.
 
 ### Phase 5 — IndexedDB transactional repository
+
+**Status:** one implementation milestone in the existing isolated worktree, awaiting independent architectural and persistence review. See [schema, transaction guarantees, validation and explicitly gated operations](./PHASE_5_INDEXEDDB.md). Production scorer and Supabase compatibility are unchanged. The recovery export is a versioned trusted snapshot; encrypted portable backup and restore remain open.
 
 **Scope:** add Mobile storage adapter with raw entities, receipts, revisions, authority, audit/outbox and versioned migrations. Do not yet switch the production scorer. Implement recovery/export and a no-network local commit path.
 
@@ -1154,4 +1158,4 @@ checks passed. Reused the saved **24 passing database tests** and successful pro
 build/PWA evidence (74 precache entries) because no production path changed. Correction
 logs are under `tmp/phase4/recovery-*`.
 
-**Stop for targeted security re-review. Phase 4 remains unapproved; do not begin Phase 5.**
+**Historical review stop:** Phase 4 was paused here for targeted security re-review. The subsequently approved checkpoint is `d52aeb8`; Phase 5 proceeds from that checkpoint without activating any production authorization path.

@@ -1,6 +1,6 @@
 # Phase 4 authorization foundations
 
-Status: implementation for independent security review, **not production activation**.
+Status: completed foundation at the approved `d52aeb8` checkpoint, **not production activation**.
 Based on approved Phase 3 checkpoint `366893d`. Exactly two customer editions remain:
 Mobile PWA / IndexedDB and Desktop & TV / local PostgreSQL. Both use the same
 [policy](../src/lib/authorization/policy.ts) and [verifier](../src/lib/authorization/capability.ts).
@@ -163,4 +163,5 @@ authorization modules and test-only composition and reversal of the roadmap note
 activation disabled; never fall back to permissive unsigned authorization. There is no
 local persisted schema or credential store to migrate/delete. Independent Supabase ownership
 without Lovable runtime remains a future cloud-integration objective; existing OAuth paths
-are intentionally unchanged. Phase 5 has not begun.
+are intentionally unchanged. The separate [Phase 5 adapter](./PHASE_5_INDEXEDDB.md)
+adds persistent state without activating this verifier in the production app.

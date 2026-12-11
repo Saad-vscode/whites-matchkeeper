@@ -148,7 +148,22 @@ export const maxWickets = (cfg: MatchConfig) => {
   return Math.max(1, Math.min(cfg.playersPerTeam, limit));
 };
 
-export function computeInnings(deliveries: Delivery[], cfg: MatchConfig, target: number | null): InningsState {
+export function isLastMan(cfg: MatchConfig, wickets: number): boolean {
+  return cfg.rules.lastManBats && maxWickets(cfg) === cfg.playersPerTeam && wickets === cfg.playersPerTeam - 1;
+}
+
+function inningsEnd(state: InningsState, cfg: MatchConfig, target: number | null): InningsState["endReason"] {
+  if (target != null && state.runs >= target) return "target";
+  if (state.wickets >= maxWickets(cfg)) return "all_out";
+  if (state.legalBalls >= cfg.overs * cfg.ballsPerOver) return "overs";
+  return null;
+}
+
+export type DeliveryObserver = (
+  delivery: Delivery, before: Readonly<InningsState>, cfg: MatchConfig, ended: boolean,
+) => void;
+
+export function computeInnings(deliveries: Delivery[], cfg: MatchConfig, target: number | null, observe?: DeliveryObserver): InningsState {
   const sorted = [...deliveries].sort((a, b) => a.seq - b.seq);
   const s: InningsState = {
     runs: 0,
@@ -181,6 +196,7 @@ export function computeInnings(deliveries: Delivery[], cfg: MatchConfig, target:
 
   let ballsInOver = 0;
   for (const d of sorted) {
+    if (observe) observe(d, s, cfg, inningsEnd(s, cfg, target) !== null);
     if (ballsInOver === 0) s.currentOver = [];
     const legal = isLegal(d);
     const striker = bat(d.striker);
@@ -238,22 +254,14 @@ export function computeInnings(deliveries: Delivery[], cfg: MatchConfig, target:
   }
 
   // Last-man batting: a lone batter keeps strike.
-  if (cfg.rules.lastManBats && maxWickets(cfg) > cfg.playersPerTeam - 1 && s.wickets === cfg.playersPerTeam - 1) {
-    const alone = s.next.striker ?? s.next.nonStriker;
+  if (isLastMan(cfg, s.wickets)) {
+    const alone = s.next.striker || s.next.nonStriker || null;
     s.next.striker = alone;
     s.next.nonStriker = null;
   }
 
-  if (target != null && s.runs >= target) {
-    s.complete = true;
-    s.endReason = "target";
-  } else if (s.wickets >= maxWickets(cfg)) {
-    s.complete = true;
-    s.endReason = "all_out";
-  } else if (s.legalBalls >= cfg.overs * cfg.ballsPerOver) {
-    s.complete = true;
-    s.endReason = "overs";
-  }
+  s.endReason = inningsEnd(s, cfg, target);
+  s.complete = s.endReason !== null;
   return s;
 }
 

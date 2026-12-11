@@ -8,7 +8,7 @@ export interface PolicyFacts {
   actor: string;
   active: boolean;
   tournament: { id: string; owner: string; writable: boolean };
-  matches: Record<string, { tournamentId: string; owner: string; scorers: string[] }>;
+  matches: Record<string, { tournamentId: string; owner: string; scorers: string[]; writable?: boolean }>;
   /** Trusted retained ownership of deleted fixtures, for receipt disclosure only. */
   deletedMatchOwners?: Record<string, { tournamentId: string; owner: string }>;
   teams: Record<string, string>;
@@ -68,7 +68,8 @@ export function authorizeMutation(c: Command, f: PolicyFacts): boolean {
 }
 
 function scopedMatch(c: Command, f: PolicyFacts, id: string) {
-  return Object.hasOwn(f.matches,id) && f.matches[id]?.tournamentId === c.tournamentId ? f.matches[id] : undefined;
+  const match = Object.hasOwn(f.matches,id) ? f.matches[id] : undefined;
+  return match?.tournamentId === c.tournamentId && match.writable !== false ? match : undefined;
 }
 
 /** Current access policy for an exact, already accepted request. This is not

@@ -1,5 +1,5 @@
 import { requiresDecider } from "./match-stage";
-import { computeInnings, matchResult, normalizeRules, type Delivery, type MatchConfig } from "./engine";
+import { computeInnings, matchResult, normalizeRules, type Delivery, type DeliveryObserver, type MatchConfig } from "./engine";
 import type { MatchRow, LiveState, Derived } from "./match-types";
 
 export const getLive = (m: MatchRow): LiveState => (m.live ?? {}) as LiveState;
@@ -26,18 +26,18 @@ export const teamName = (m: MatchRow, side: "A" | "B" | null) =>
 export const teamPlayers = (m: MatchRow, side: "A" | "B" | null) =>
   side === "A" ? m.team_a_players : side === "B" ? m.team_b_players : [];
 
-export function derive(m: MatchRow, deliveries: Delivery[]): Derived {
+export function derive(m: MatchRow, deliveries: Delivery[], observe?: DeliveryObserver): Derived {
   const regulationCfg = configOf(m);
   const innings = getLive(m).innings ?? 1;
   const superCfg: MatchConfig = { ...regulationCfg, overs: 1, ballsPerOver: 6,
     rules: { ...regulationCfg.rules, lastManBats: false, maxWickets: Math.min(2, Math.max(1, m.players_per_team - 1)), maxOversPerBowler: 1 } };
   const cfg = innings >= 3 ? superCfg : regulationCfg;
-  const first = computeInnings(deliveries.filter(d => d.innings === 1), regulationCfg, null);
+  const first = computeInnings(deliveries.filter(d => d.innings === 1), regulationCfg, null, observe);
   const target = first.complete || innings >= 2 ? first.runs + 1 : null;
-  const second = computeInnings(deliveries.filter(d => d.innings === 2), regulationCfg, target);
+  const second = computeInnings(deliveries.filter(d => d.innings === 2), regulationCfg, target, observe);
   const superDeliveries = deliveries.filter(d => d.innings >= 3);
-  const superFirst = computeInnings(superDeliveries.filter(d => d.innings === 3), superCfg, null);
-  const superSecond = computeInnings(superDeliveries.filter(d => d.innings === 4), superCfg, superFirst.runs + 1);
+  const superFirst = computeInnings(superDeliveries.filter(d => d.innings === 3), superCfg, null, observe);
+  const superSecond = computeInnings(superDeliveries.filter(d => d.innings === 4), superCfg, superFirst.runs + 1, observe);
   const tied = first.complete && second.complete && first.runs === second.runs;
   const decider = tied && requiresDecider(m.rules) && !["abandoned", "cancelled"].includes(m.status);
   const needsSuperOver = decider && innings < 3;

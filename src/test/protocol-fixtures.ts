@@ -1,7 +1,7 @@
 import type { OperationArguments, OperationResults } from "../lib/authority-foundation-contracts";
 import type { MatchRow } from "../lib/cricket/match-types";
 import type { TournamentRow } from "../lib/cricket/tournament-types";
-import { uid } from "./protocol-conformance";
+import { uid } from "./protocol-ids";
 export const tournament:TournamentRow = {
   id:uid(1),created_by:uid(4),created_at:"2026-01-01",name:"Test",short_name:null,primary_color:"#fff",accent_color:"#000",logo_url:null,
   overs:10,balls_per_over:6,players_per_team:11,rules:{},points_win:2,points_tie:1,points_loss:0,points_no_result:1,

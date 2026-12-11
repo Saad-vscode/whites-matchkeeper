@@ -1,3 +1,4 @@
+import { ballTransition, undoTransition } from "@/lib/cricket/scoring-transition";
 import { useFeatureAccess } from "@/lib/feature-access";
 import { TournamentName } from "@/components/cricket/tournament-name";
 import { MatchAward } from "@/components/cricket/match-award";
@@ -33,7 +34,6 @@ import {
 import { BallChip, ConnBadge, StatusPill } from "@/components/cricket/bits";
 import {
   bowlerEligibility,
-  computeInnings,
   countsAsWicket,
   formatOvers,
   maxWickets,
@@ -578,30 +578,12 @@ export function Scorer({ lm }: { lm: LM }) {
       wicket: p.wicket ?? null,
     };
     const all = [...lm.deliveries, del];
-    const target = d.target;
-    const ns = computeInnings(
-      all.filter((x) => x.innings === innings),
-      d.cfg,
-      target,
-    );
-    let next: LiveState = {
-      innings,
-      striker: ns.next.striker,
-      nonStriker: ns.next.nonStriker,
-      bowler: ns.next.overComplete ? null : del.bowler,
-    };
-    if (p.swapAfter) next = { ...next, striker: next.nonStriker, nonStriker: next.striker };
-    const patch: Partial<MatchRow> = { live: next as never, status: "live" };
-    if (ns.complete) {
-      if (innings === 1 || innings === 3) {
-        patch.live = { innings: innings === 1 ? 2 : 4 } as never;
-        patch.status = "innings_break";
-        toast.success(`Innings over: ${ns.runs}/${ns.wickets}. Target ${ns.runs + 1}.`);
+    const { patch, inningsState } = ballTransition(match, all, del, d, p.swapAfter);
+    if (inningsState.complete) {
+      if (patch.status === "innings_break") {
+        toast.success("Innings over: " + inningsState.runs + "/" + inningsState.wickets + ". Target " + (inningsState.runs + 1) + ".");
       } else {
-        patch.live = { innings } as never;
-        const completed = derive({ ...match, ...patch }, all);
-        patch.status = completed.needsSuperOver || completed.needsDecidingToss ? "paused" : "completed";
-        toast.success(completed.result ?? "Innings complete");
+        toast.success(derive({ ...match, ...patch }, all).result ?? "Innings complete");
       }
     }
     await lm.mutate({ kind: "ball", delivery: del, patch, reason: "" });
@@ -627,16 +609,7 @@ export function Scorer({ lm }: { lm: LM }) {
       kind: "undo",
       delivery: last,
       reason: "",
-      patch: {
-        tie_break_toss_winner: null,
-        status: "live",
-        live: {
-          innings: inn,
-          striker: last.striker,
-          nonStriker: last.non_striker || null,
-          bowler: last.bowler,
-        } as never,
-      },
+      patch: undoTransition(last),
     });
     setBusy(false);
     toast("Last ball removed.");

@@ -1,14 +1,17 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { parseEvent, type Command, type AuthorityState } from "../lib/protocol/protocol";
-import type { ReferenceAuthority, Domain, Fault } from "./protocol-reference";
-export const uid = (n:number) => `00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
+import type { ReferenceAuthority, Domain, Fault, Prepared } from "./protocol-reference";
+import { uid } from "./protocol-ids";
+export { uid } from "./protocol-ids";
 export const authority:AuthorityState = {tournamentId:uid(1),authority:{hostId:uid(2),epoch:1,mode:"mobile"},status:"active",sequence:0,revision:0};
 export const command = (overrides:Partial<Command<"setTournamentPresentation">> = {}):Command<"setTournamentPresentation"> => ({protocolVersion:1,domainVersion:1,operationId:uid(3),actorSubject:uid(4),installationId:uid(2),capabilityId:uid(5),tournamentId:uid(1),authority:authority.authority,expected:{tournament:0,matches:{}},operation:"setTournamentPresentation",arguments:[uid(1),true,8],...overrides});
 // Synthetic raw setting only; deliberately no parallel cricket implementation.
 export const domain:Domain = { setTournamentPresentation: (c, raw) => ({
   status:"committed",result:undefined,changedMatches:[],changes:[{entity:"presentation",id:c.tournamentId,before:raw[JSON.stringify(["presentation",c.tournamentId])] ?? null,after:{playing:c.arguments[1],seconds:c.arguments[2]}}],
 }) };
-export type ConformanceHost = Pick<ReferenceAuthority,"prepare"|"recover"> & {
+export type ConformanceHost = {
+  prepare: (command: Command) => Promise<Prepared<Command["operation"]>>;
+  recover: (command: Command) => ReturnType<ReferenceAuthority["recover"]>;
   commit: (...args:Parameters<ReferenceAuthority["commit"]>) => ReturnType<ReferenceAuthority["commit"]> | Promise<ReturnType<ReferenceAuthority["commit"]>>;
   inspect: () => ReturnType<ReferenceAuthority["inspect"]> | Promise<ReturnType<ReferenceAuthority["inspect"]>>;
   freeze: () => void | Promise<void>;
@@ -19,7 +22,8 @@ export type ConformanceHost = Pick<ReferenceAuthority,"prepare"|"recover"> & {
 };
 /** Reusable acceptance obligations. A future adapter test fixture must implement
  * the fault points with real transactions, not substitute this model. */
-export function acceptanceConformance(name:string, factory:(authorized?:(c:Command)=>boolean)=>ConformanceHost | Promise<ConformanceHost>) {
+export function acceptanceConformance(name:string, factory:(authorized?:(c:Command)=>boolean)=>ConformanceHost | Promise<ConformanceHost>,
+  options: {sessionBound?: boolean} = {}) {
   describe(name,()=>{
     const hosts:ConformanceHost[]=[];
     async function create(authorized?:(c:Command)=>boolean) {
@@ -41,7 +45,7 @@ export function acceptanceConformance(name:string, factory:(authorized?:(c:Comma
     it.each(["actorSubject","installationId","capabilityId"] as const)("binds retries to %s",async field=>{
       const h=await create(); await h.commit(await h.prepare(command()));
       const result=await h.commit(await h.prepare(command({[field]:uid(99)})));
-      expect(result).toMatchObject({status:"rejected",code:"id-reuse"});
+      expect(result).toMatchObject({status:"rejected",code:options.sessionBound && field !== "capabilityId" ? "denied" : "id-reuse"});
     });
     it("rejects changed payload under the same ID",async()=>{
       const h=await create(); await h.commit(await h.prepare(command()));

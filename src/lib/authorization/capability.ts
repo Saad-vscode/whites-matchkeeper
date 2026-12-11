@@ -19,7 +19,7 @@ const claimsCheck = object({ version: choice(1), policyVersion: choice(1), iss: 
 const permissions = new Set(["score:ball", "score:undo", "score:edit", "score:state", "updateTournamentConfiguration",
   "createTeam", "updateTeam", "deleteTeam", "createGroup", "updateGroup", "deleteGroup", "createManualFixture",
   "editScheduledFixture", "deleteScheduledFixture", "assignFixtureScorer", "saveGeneratedFixtures", "savePlayoffDraw",
-  "decidePlayoffTie", "syncPlayoffs", "publishMatchAward", "setTournamentPresentation", "loadFixtureContext", "readPrivateChanges", "publishOutbox"]);
+  "decidePlayoffTie", "syncPlayoffs", "publishMatchAward", "setTournamentPresentation", "loadFixtureContext", "readPrivateChanges", "publishOutbox", "recoverActorDrafts"]);
 
 /** Compact JWS ES256 only (RFC 7515/7518); no embedded JWK, remote key URL,
  * algorithm negotiation, unsigned JWT, private key or issuance API. */
@@ -44,13 +44,13 @@ export interface CurrentAuthorization {
   /** Integer UTC seconds. Host persists the high-water mark independently of
    * command acceptance; restoring untrusted time state requires reactivation. */
   now: number; highWaterTime: number;
-  installationId: string; authority: Authority; authorityActive: boolean;
+  installationId: string; authority: Authority; authorityActive: boolean; authorityFrozen?: boolean;
   revokedCapabilities: readonly string[]; revokedKeys: readonly string[];
   facts: PolicyFacts;
 }
 /** Opaque identity only. A cast or deserialized lookalike is never evidence. */
 export interface AuthorizationHandle { readonly kind: "offline-authorization" }
-type Binding = { claims: Claims; kid: string; request: string; operation: string; purpose: "submission" | "recovery" | "access" };
+type Binding = { claims: Claims; kid: string; request: string; operation: string; purpose: "submission" | "recovery" | "access" | "checkpoint-export" | "actor-draft-recovery" };
 
 /** Construct only in trusted host composition. Keys, policy facts and time state
  * are host inputs, not request parameters. Revalidation is synchronous so a
@@ -88,7 +88,7 @@ export class OfflineAuthorizer {
   private valid(b: Binding, state: CurrentAuthorization): boolean {
     const c = b.claims;
     return observeOfflineTime(state.now,state.highWaterTime).usable &&
-      state.now >= c.nbf && state.now < c.exp && state.authorityActive === true &&
+      state.now >= c.nbf && state.now < c.exp && (state.authorityActive === true || ((b.purpose === "checkpoint-export" || b.purpose === "actor-draft-recovery") && state.authorityFrozen === true)) &&
       state.installationId === c.installationId && sameAuthority(state.authority,c.authority) &&
       state.facts.actor === c.sub && state.facts.tournament.id === c.tournamentId &&
       !state.revokedCapabilities.includes(c.jti) && !state.revokedKeys.includes(b.kid) && c.permissions.includes(b.operation);
@@ -125,6 +125,42 @@ export class OfflineAuthorizer {
     if (!this.commandBound(b,c,state) || !allowed(c,state.facts)) throw new Error("authorization denied");
     const handle: AuthorizationHandle = Object.freeze({kind:"offline-authorization"});
     this.evidence.set(handle,b);
+    return handle;
+  }
+  /** Signature evidence only: persistent hosts authorize later using the
+   * authoritative transaction snapshot. The handle itself grants nothing. */
+  async bindCredential(input: unknown, credential: unknown, purpose: "submission" | "recovery"): Promise<AuthorizationHandle> {
+    const command = parseCommand(input);
+    return this.remember({
+      ...await this.verify(credential), request: canonical(command), operation: permission(command), purpose,
+    });
+  }
+  async bindAccess(operation: "readPrivateChanges" | "publishOutbox", credential: unknown): Promise<AuthorizationHandle> {
+    return this.remember({...await this.verify(credential), request: operation, operation, purpose: "access"});
+  }
+  async bindCheckpointExport(credential: unknown): Promise<AuthorizationHandle> {
+    const operation = "readPrivateChanges";
+    return this.remember({...await this.verify(credential), request: operation, operation, purpose: "checkpoint-export"});
+  }
+  revalidateCheckpointExport(handle: AuthorizationHandle, state: CurrentAuthorization): boolean {
+    const b = this.evidence.get(handle);
+    return !!b && b.purpose === "checkpoint-export" && b.claims.matches === null &&
+      this.valid(b,state) && authorizePrivate("readPrivateChanges",state.facts);
+  }
+  async bindActorDraftRecovery(credential: unknown): Promise<AuthorizationHandle> {
+    const operation = "recoverActorDrafts";
+    return this.remember({...await this.verify(credential), request: operation, operation, purpose: "actor-draft-recovery"});
+  }
+  revalidateActorDraftRecovery(handle: AuthorizationHandle, state: CurrentAuthorization): boolean {
+    const b = this.evidence.get(handle);
+    // Tournament-wide scope covers all of this subject's drafts, never another subject's.
+    return !!b && b.purpose === "actor-draft-recovery" && b.claims.matches === null &&
+      state.authorityFrozen === true && state.facts.active && state.facts.features.offline &&
+      this.valid(b,state);
+  }
+  private remember(binding: Binding): AuthorizationHandle {
+    const handle: AuthorizationHandle = Object.freeze({kind:"offline-authorization"});
+    this.evidence.set(handle,binding);
     return handle;
   }
   revalidate(handle: AuthorizationHandle, input: unknown, state: CurrentAuthorization): boolean {

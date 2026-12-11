@@ -18,6 +18,7 @@ export type Receipt<K extends OperationName = OperationName> = { [P in K]: {
 export type Outcome<K extends OperationName = OperationName> = Receipt<K>
   | { [P in Extract<K,"syncPlayoffs">]: { status:"no-change"; operation:P; result:0 } }[Extract<K,"syncPlayoffs">]
   | { status:"rejected"; operation:K; code:"conflict"|"authority"|"id-reuse"|"gated"|"denied"|"invalid"|"rollback" }
+  | { status:"rejected"; operation:K; code:"history-conflict"; detail:string }
   | { status:"indeterminate"; operation:K };
 /** Private audit facts only. Trusted domain adapters must supply complete raw
  * before/after data, including deleted deliveries; never materialized totals.
