@@ -1083,4 +1083,75 @@ Persistent adapters must still demonstrate real overlapping transactions, rollba
 
 Correction validation: **111 focused protocol tests passed; 669 application tests across 78 files + 24 isolated database tests = 693 passed**, preserving the prior 662 tests and adding 31. The first full run alongside the build had one existing UI test exceed its 5-second timeout (668 passed); the complete retry without a concurrent build and with `--maxWorkers=2` passed all 669, exit 0. No assertions or timeouts were weakened. TypeScript output is exactly equal to saved Phase 3 baseline output: seven existing diagnostics, zero new diagnostics. Final production build completed with native exit 0, including SSR/Nitro and PWA generation (74 final precache entries). Existing plugin/code-splitting/localStorage warnings remain. The initial build generated outputs but PowerShell reported an ambiguous stderr-related status; the final run explicitly captured the native exit code. Tracked/new-file whitespace checks passed. Generated route-tree/snapshot noise was restored only after normalized content equality with the checkpoint was verified. Evidence is retained under `tmp/phase3/corrections-*`.
 
-**Stopped for targeted independent re-review of the four findings. Phase 3 is not independently approved; Phase 4 remains blocked.** No staging, commits, pushes or deployment were performed.
+**Historical stop:** targeted independent re-review subsequently approved the corrections. Phase 3 checkpoint `366893d` is approved, as confirmed by the user for Phase 4. The original implementation performed no staging, commits, pushes or deployment.
+
+## Phase 4 — unified offline authorization foundations (11 December 2026)
+
+Continued from approved `366893d` in the existing isolated worktree; no production integration.
+Shared deterministic policy, versioned ES256 offline credential verification, host-owned
+opaque exact-command evidence, synchronous transaction-time revalidation, monotone clock
+observation and a test-only Phase 3 authorized acceptance/recovery composition are implemented.
+See [security decisions, permission inventory, limitations and rollback](./PHASE_4_AUTHORIZATION.md).
+
+Both customer editions share this foundation. Production Supabase behavior is unchanged.
+No issuance infrastructure (including staging), adapters, migrations, UI wiring, deployment
+or Phase 5 work is included. Creation/standalone authority remains gated. Device proof,
+authenticated revocation/time persistence and production validity periods remain release gates.
+
+Validation completed sequentially after focused implementation checks:
+
+- **182 focused authorization/protocol tests passed** (4 files).
+- **740 application tests passed** (79 files), preserving all 669 baseline application
+  tests and adding 71 authorization tests. The full suite ran once, with two workers and
+  cache disabled. Vitest reports all passing; PowerShell reported status 1 after capturing
+  existing native stderr/localStorage warnings. No failing test is reported, and no test
+  assertion or timeout was weakened. This shell-status limitation is recorded rather than
+  presenting it as a clean native-exit result.
+- **24 database tests passed**, native exit 0. Total: **764 passing tests**, preserving the
+  693-test Phase 3 baseline.
+- TypeScript output exactly matches `tmp/phase3/corrections-tsc.txt`: seven existing
+  diagnostics, zero new. Its nonzero exit remains the known baseline.
+- Production build completed with explicitly captured native exit 0; SSR/Nitro and PWA
+  generation succeeded, with 74 precache entries. Existing plugin/code-splitting warnings
+  remain. Build and database commands used native redirection to avoid PowerShell stderr
+  status ambiguity; the full application suite was not unnecessarily repeated.
+- Tracked and new-file whitespace checks passed. Generated route-tree/snapshot line-ending
+  noise was restored only after line content equality with HEAD was verified using UTF-8.
+- Evidence: `tmp/phase4/focused-final.txt`, `full.txt`, `db.txt`, `tsc-final.txt`, `build.txt`.
+
+Security self-review tightened exact trusted domain-command approval, nested entity scope,
+protected score patch fields and strict known-state booleans. Tests cover both editions,
+all permitted operation families, forged/foreign handles, tampering, scope and permission
+escalation, time/expiry, known revocation, preparation/commit races, recovery privacy and
+cloud-publishing expiry independence. No production consumer imports the new modules.
+
+**Stopped for independent security review. Phase 4 is not independently approved.**
+No staging, commits, pushes, deployment or Phase 5 implementation performed. Rollback and
+remaining production security gates are detailed in the companion Phase 4 security note.
+
+### Targeted Phase 4 receipt corrections
+
+Independent review found two blockers: revocation could occur during asynchronous receipt
+hashing without preventing disclosure, and accepted deletions could invalidate their own
+receipt recovery and duplicate retries. Recovery now rechecks current authorization and
+active authority synchronously after hashing and before lookup/disclosure. Duplicate
+submissions check the same receipt policy inside acceptance, with the exact original hash.
+Current access is still required, but receipt disclosure does not rerun mutation
+preconditions against deleted entities. Recovery evidence cannot authorize a mutation;
+submissions with no existing receipt still require full mutation authorization and
+revision checks. Recovery and duplicates do not append events or touch the outbox.
+
+Regressions cover state changes while hashing, team and scheduled-fixture deletion recovery,
+renewal, role loss, conflicting operation IDs, missing receipts, and evidence separation.
+Both editions retain the same policy and production paths are unchanged. See
+[receipt authorization and adapter obligations](./PHASE_4_AUTHORIZATION.md#protocol-integration-and-adapter-obligations)
+for the trusted ownership facts required to recover a deleted fixture as a match creator.
+
+Validation: **192 focused authorization/protocol tests passed** (4 files) and **750 full
+application tests passed** (79 files), both with explicitly captured native exit 0.
+TypeScript output exactly matched the seven baseline diagnostics; zero new. Whitespace
+checks passed. Reused the saved **24 passing database tests** and successful production
+build/PWA evidence (74 precache entries) because no production path changed. Correction
+logs are under `tmp/phase4/recovery-*`.
+
+**Stop for targeted security re-review. Phase 4 remains unapproved; do not begin Phase 5.**

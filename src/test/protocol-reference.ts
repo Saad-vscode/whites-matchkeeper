@@ -10,6 +10,7 @@ export type Decision<K extends OperationName> = {status:"committed";result:Opera
 export type Domain = { [K in OperationName]?: (command: Command<K>, raw: Readonly<Record<string,Json>>) => Decision<K> };
 export type Fault = "state"|"revisions"|"receipt"|"event"|"outbox"|"after-commit";
 export type Prepared<K extends OperationName> = {readonly operation:K};
+type AcceptanceAuthorization = { receipt: () => boolean; mutation: () => boolean };
 // Internal JSON data is validated at individual wire boundaries. Aggregate
 // history must not inherit per-message quotas. This also works in jsdom.
 function cloneModel<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T; }
@@ -25,6 +26,9 @@ export class ReferenceAuthority {
   // Test control only. Real adapters must load these values transactionally.
   seedMatches(matches: Record<string,number>): void { this.model.revisions.matches = snapshot(matches); }
   freeze(): void { this.model.authority.status = "frozen"; }
+  private activeAuthority(command: Command): boolean {
+    return this.model.authority.status === "active" && sameAuthority(command.authority,this.model.authority.authority);
+  }
   async prepare<K extends OperationName>(input:Command<K>): Promise<Prepared<K>> {
     const bound = await bindCommand(input,this.crypto);
     if (!this.authorized(snapshot(bound.command) as Command)) throw new Error("denied");
@@ -32,7 +36,7 @@ export class ReferenceAuthority {
     this.prepared.set(handle,bound);
     return handle;
   }
-  commit<K extends OperationName>(handle:Prepared<K>, fault?:Fault): Outcome<K> {
+  commit<K extends OperationName>(handle:Prepared<K>, fault?:Fault, authorization?: AcceptanceAuthorization): Outcome<K> {
     const bound = this.prepared.get(handle);
     if (!bound) throw new Error("foreign/forged preparation");
     const c = bound.command;
@@ -42,11 +46,13 @@ export class ReferenceAuthority {
     if (c.tournamentId !== this.model.authority.tournamentId) return reject("denied");
     const previous = this.model.receipts[c.operationId];
     if (previous) {
+      if (authorization && (!authorization.receipt() || !this.activeAuthority(c))) return reject("denied");
       const receipt = parseReceipt(previous);
       return receipt.payloadHash === bound.payloadHash ? receipt as Receipt<K> : reject("id-reuse");
     }
+    if (authorization && !authorization.mutation()) return reject("denied");
     if (c.operation === "createTournament") return reject("gated");
-    if (this.model.authority.status !== "active" || !sameAuthority(c.authority,this.model.authority.authority)) return reject("authority");
+    if (!this.activeAuthority(c)) return reject("authority");
     if (!sameRevisions(c.expected,this.model.revisions)) return reject("conflict");
     const staged = cloneModel(this.model);
     const fail = (point:Fault) => { if (fault === point) throw new Error("injected rollback"); };
@@ -96,11 +102,13 @@ export class ReferenceAuthority {
       return outcome;
     } catch { return reject("rollback"); }
   }
-  recover<K extends OperationName>(input:Command<K>): Promise<Receipt<K>|null>;
-  recover(input:unknown): Promise<Receipt|null>;
-  async recover(input:unknown): Promise<Receipt|null> {
+  recover<K extends OperationName>(input:Command<K>, authorizeReceipt?: () => boolean): Promise<Receipt<K>|null>;
+  recover(input:unknown, authorizeReceipt?: () => boolean): Promise<Receipt|null>;
+  async recover(input:unknown, authorizeReceipt?: () => boolean): Promise<Receipt|null> {
     const b = await bindCommand(input,this.crypto);
     if (!this.authorized(snapshot(b.command)) || b.command.tournamentId !== this.model.authority.tournamentId) throw new Error("denied");
+    // Recheck after hashing, with no further yield before lookup and disclosure.
+    if (authorizeReceipt && (!authorizeReceipt() || !this.activeAuthority(b.command))) throw new Error("authorization denied");
     const stored = this.model.receipts[b.command.operationId];
     if (!stored) return null; // Absence alone never authorizes changing an uncertain request.
     const receipt = parseReceipt(stored);
