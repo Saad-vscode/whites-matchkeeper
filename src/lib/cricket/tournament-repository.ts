@@ -18,6 +18,8 @@ export interface TournamentReadResult {
   groups: TournamentGroup[];
   deliveries: TournamentDelivery[];
   schemaPending: boolean;
+  /** Atomic snapshot revision exposed by the local adapter only. */
+  localRevision?: number;
 }
 
 /**

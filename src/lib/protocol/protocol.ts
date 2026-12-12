@@ -1,14 +1,19 @@
-import type { MutationRequest, OperationName, OperationResults } from "../authority-foundation-contracts";
+import type { OperationArguments, OperationName, OperationResults } from "../authority-foundation-contracts";
 import { canonical, hash, snapshot, type Json } from "./canonical";
 import { argumentsChecks, object, uuid, revision, choice, str, record, parseArguments, decodeResult, encodeResult } from "./shapes";
 
 export type Authority = { hostId: string; epoch: number; mode: "cloud" | "mobile" | "desktop" };
 export type Revisions = { tournament: number; matches: Record<string, number> };
+/** Legacy full-context wire commands remain readable and hash-identical. */
+export type PlayoffReference = { tournamentId: string; revision: number };
+export type ProtocolArguments = Omit<OperationArguments, "syncPlayoffs"> & {
+  syncPlayoffs: OperationArguments["syncPlayoffs"] | [PlayoffReference];
+};
 export type Command<K extends OperationName = OperationName> = {
   protocolVersion: 1; domainVersion: 1; operationId: string; actorSubject: string;
   installationId: string; capabilityId: string; tournamentId: string;
   authority: Authority; expected: Revisions;
-} & MutationRequest<K>;
+} & { [P in K]: { readonly operation: P; readonly arguments: ProtocolArguments[P] } }[K];
 export type BoundCommand<K extends OperationName = OperationName> = { command: Command<K>; payloadHash: string };
 export type Receipt<K extends OperationName = OperationName> = { [P in K]: {
   protocolVersion: 1; status: "committed"; operation: P; operationId: string;
@@ -50,7 +55,10 @@ export function parseCommand(input: unknown): Command {
   if (tournamentArgument.includes(c.operation) && a[0] !== c.tournamentId) throw new Error("scope mismatch");
   if (["createTeam","createGroup","createManualFixture"].includes(c.operation) && first["tournament_id"] !== c.tournamentId) throw new Error("standalone/scope mismatch");
   if (["createTournament","createManualFixture"].includes(c.operation) && first["created_by"] !== c.actorSubject) throw new Error("actor mismatch");
-  if (["syncPlayoffs","saveGeneratedFixtures"].includes(c.operation) && (first["tournament"] as {id:string}).id !== c.tournamentId) throw new Error("context scope mismatch");
+  if (c.operation === "syncPlayoffs" && "tournamentId" in c.arguments[0]) {
+    if (c.authority.mode !== "mobile" || c.arguments[0].tournamentId !== c.tournamentId || c.arguments[0].revision !== c.expected.tournament)
+      throw new Error("playoff reference scope/revision mismatch");
+  } else if (["syncPlayoffs","saveGeneratedFixtures"].includes(c.operation) && (first["tournament"] as {id:string}).id !== c.tournamentId) throw new Error("context scope mismatch");
   if (["applyScoreOperation","editScheduledFixture","publishMatchAward","deleteScheduledFixture","assignFixtureScorer"].includes(c.operation)) {
     if (!uuid(a[0]) || !Object.hasOwn(c.expected.matches,a[0] as string)) throw new Error("missing match revision");
     if (["applyScoreOperation","editScheduledFixture","publishMatchAward"].includes(c.operation) && a[1] !== c.expected.matches[a[0] as string]) throw new Error("revision binding mismatch");

@@ -73,6 +73,7 @@ function Index() {
               share every moment live.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
+            <Button variant="outline" asChild><a href="/mobile">Mobile on this phone</a></Button>
               <Button asChild size="lg" variant="outline"><a href="#tournaments">Browse tournaments</a></Button>
               <Button asChild size="lg">
                 <Link to="/matches/new">Start a match</Link>

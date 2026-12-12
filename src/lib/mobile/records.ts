@@ -13,6 +13,8 @@ export type Policy = {
   activeActors: string[];
   offlineActors: string[];
   scorers: Record<string, string[]>;
+  scorerDirectory?: Record<string, string>;
+  limits?: { teams: number | null; matches: number | null; players: number | null };
   features: Omit<PolicyFacts["features"], "offline">;
   maintenance: boolean;
 };
@@ -35,6 +37,8 @@ type RecordValues = {
   match: MatchRow;
   delivery: Delivery;
   playoff: PlayoffRecord;
+  award: { score_revision: number; published_at: string };
+  scorerAssignment: { matchId: string; actor: string };
   presentation: { playing: boolean; seconds: number };
 };
 
@@ -88,8 +92,12 @@ export function readPolicy(input: Policy): Policy {
       honours: shape.bool,
       tv: shape.bool,
     }),
+  }, {
+    scorerDirectory: shape.record(shape.uuid),
+    limits: shape.object({ teams: shape.nullable(shape.revision), matches: shape.nullable(shape.revision), players: shape.nullable(shape.revision) }),
   });
-  if (!valid(policy) || !Object.keys(policy.scorers).every(shape.uuid))
+  if (!valid(policy) || !Object.keys(policy.scorers).every(shape.uuid) ||
+      !Object.keys(policy.scorerDirectory ?? {}).every(email => email.length <= 254 && email === email.toLowerCase() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))
     throw new Error("invalid trusted policy");
   return policy;
 }

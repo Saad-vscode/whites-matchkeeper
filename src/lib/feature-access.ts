@@ -1,3 +1,4 @@
+import { useMobileUi } from "@/lib/mobile/ui-context";
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -55,9 +56,11 @@ export async function readFeatureAccess(
 export function useFeatureAccess(
   scope: { match?: string | undefined; tournament?: string | undefined } = {},
 ) {
+  const mobile = useMobileUi();
   const client = useQueryClient();
   const session = useQuery({
     queryKey: ["feature-session"],
+    enabled: !mobile,
     queryFn: async () => {
       const { data, error } = await supabase.auth.getSession();
       if (error) throw error;
@@ -68,12 +71,13 @@ export function useFeatureAccess(
     networkMode: "always",
   });
   useEffect(() => {
+    if (mobile) return;
     const { data } = supabase.auth.onAuthStateChange((_event, next) => {
       client.setQueryData(["feature-session"], next?.user.id ?? null);
       void client.invalidateQueries({ queryKey: ["feature-access"] });
     });
     return () => data.subscription.unsubscribe();
-  }, [client]);
+  }, [client, mobile]);
   const user = session.data ? { id: session.data } : null;
   const ready = session.isSuccess;
   const shared = !!(scope.match || scope.tournament);
@@ -93,7 +97,7 @@ export function useFeatureAccess(
       }
       return result;
     },
-    enabled: shared || !!user,
+    enabled: !mobile && (shared || !!user),
     retry: false,
     staleTime: 0,
     gcTime: 0,
@@ -114,7 +118,7 @@ export function useFeatureAccess(
     }
   }
   const access =
-    !shared && ready && !user
+    mobile ? { ...DISABLED, ...mobile.features } : !shared && ready && !user
       ? ENABLED
       : query.isError && navigator.onLine
         ? DISABLED

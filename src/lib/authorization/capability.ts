@@ -18,7 +18,7 @@ const claimsCheck = object({ version: choice(1), policyVersion: choice(1), iss: 
   authority, entitlement: object({local: choice(true), cloudPublishUntil: nullable(revision)}), iat: revision, nbf: revision, exp: revision });
 const permissions = new Set(["score:ball", "score:undo", "score:edit", "score:state", "updateTournamentConfiguration",
   "createTeam", "updateTeam", "deleteTeam", "createGroup", "updateGroup", "deleteGroup", "createManualFixture",
-  "editScheduledFixture", "deleteScheduledFixture", "assignFixtureScorer", "saveGeneratedFixtures", "savePlayoffDraw",
+  "createTournament", "readScoreSnapshot", "editScheduledFixture", "deleteScheduledFixture", "assignFixtureScorer", "saveGeneratedFixtures", "savePlayoffDraw",
   "decidePlayoffTie", "syncPlayoffs", "publishMatchAward", "setTournamentPresentation", "loadFixtureContext", "readPrivateChanges", "publishOutbox", "recoverActorDrafts"]);
 
 /** Compact JWS ES256 only (RFC 7515/7518); no embedded JWK, remote key URL,
@@ -135,8 +135,34 @@ export class OfflineAuthorizer {
       ...await this.verify(credential), request: canonical(command), operation: permission(command), purpose,
     });
   }
-  async bindAccess(operation: "readPrivateChanges" | "publishOutbox", credential: unknown): Promise<AuthorizationHandle> {
+  async bindAccess(operation: "loadFixtureContext" | "readPrivateChanges" | "publishOutbox", credential: unknown): Promise<AuthorizationHandle> {
     return this.remember({...await this.verify(credential), request: operation, operation, purpose: "access"});
+  }
+  async bindScoreSnapshot(matchId: string, credential: unknown): Promise<AuthorizationHandle> {
+    if (!uuid(matchId)) throw new Error("invalid match");
+    return this.remember({ ...await this.verify(credential), request: matchId, operation: "readScoreSnapshot", purpose: "access" });
+  }
+  revalidateScoreSnapshot(handle: AuthorizationHandle, matchId: string, state: CurrentAuthorization): boolean {
+    const b = this.evidence.get(handle);
+    const facts = state.facts;
+    const match = facts.matches[matchId];
+    return !!b && b.purpose === "access" && b.request === matchId && b.operation === "readScoreSnapshot" &&
+      this.valid(b, state) && (b.claims.matches === null || b.claims.matches.includes(matchId)) &&
+      facts.active === true && facts.features.offline === true && facts.maintenance === false &&
+      facts.tournament.writable === true && match?.tournamentId === facts.tournament.id && match.writable === true &&
+      (match.owner === facts.actor || match.scorers.includes(facts.actor));
+  }
+  /** Only for an installation-enrolled, unused creation slot or its exact receipt.
+   * This is separate from ordinary ownership against existing tournament records. */
+  revalidateCreation(handle: AuthorizationHandle, command: Command<"createTournament">, state: CurrentAuthorization, receiptOnly: boolean): boolean {
+    const b = this.evidence.get(handle);
+    return !!b && (b.purpose === "submission" || receiptOnly && b.purpose === "recovery") &&
+      b.operation === "createTournament" && b.claims.matches === null &&
+      state.facts.active === true && state.facts.features.offline === true && state.facts.maintenance === false &&
+      state.facts.tournament.owner === state.facts.actor && state.facts.tournament.writable === true &&
+      command.authority.mode === "mobile" && command.authority.epoch === 1 &&
+      command.authority.hostId === command.installationId && command.expected.tournament === 0 &&
+      Object.keys(command.expected.matches).length === 0 && this.commandBound(b, command, state);
   }
   async bindCheckpointExport(credential: unknown): Promise<AuthorizationHandle> {
     const operation = "readPrivateChanges";

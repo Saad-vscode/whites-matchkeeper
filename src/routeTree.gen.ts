@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as AcceptInviteRouteImport } from './routes/accept-invite'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as MobileRouteImport } from './routes/mobile'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as DisplayMatchIdRouteImport } from './routes/display.$matchId'
@@ -47,6 +48,11 @@ const AdminRoute = AdminRouteImport.update({
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MobileRoute = MobileRouteImport.update({
+  id: '/mobile',
+  path: '/mobile',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -109,6 +115,7 @@ export interface FileRoutesByFullPath {
   '/accept-invite': typeof AcceptInviteRoute
   '/admin': typeof AdminRoute
   '/auth': typeof AuthRoute
+  '/mobile': typeof MobileRoute
   '/settings': typeof SettingsRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/display/$matchId': typeof DisplayMatchIdRoute
@@ -125,6 +132,7 @@ export interface FileRoutesByTo {
   '/accept-invite': typeof AcceptInviteRoute
   '/admin': typeof AdminRoute
   '/auth': typeof AuthRoute
+  '/mobile': typeof MobileRoute
   '/settings': typeof SettingsRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/display/$matchId': typeof DisplayMatchIdRoute
@@ -143,6 +151,7 @@ export interface FileRoutesById {
   '/accept-invite': typeof AcceptInviteRoute
   '/admin': typeof AdminRoute
   '/auth': typeof AuthRoute
+  '/mobile': typeof MobileRoute
   '/settings': typeof SettingsRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/display/$matchId': typeof DisplayMatchIdRoute
@@ -161,6 +170,7 @@ export interface FileRouteTypes {
     | '/accept-invite'
     | '/admin'
     | '/auth'
+    | '/mobile'
     | '/settings'
     | '/dashboard'
     | '/display/$matchId'
@@ -177,6 +187,7 @@ export interface FileRouteTypes {
     | '/accept-invite'
     | '/admin'
     | '/auth'
+    | '/mobile'
     | '/settings'
     | '/dashboard'
     | '/display/$matchId'
@@ -194,6 +205,7 @@ export interface FileRouteTypes {
     | '/accept-invite'
     | '/admin'
     | '/auth'
+    | '/mobile'
     | '/settings'
     | '/_authenticated/dashboard'
     | '/display/$matchId'
@@ -212,6 +224,7 @@ export interface RootRouteChildren {
   AcceptInviteRoute: typeof AcceptInviteRoute
   AdminRoute: typeof AdminRoute
   AuthRoute: typeof AuthRoute
+  MobileRoute: typeof MobileRoute
   SettingsRoute: typeof SettingsRoute
   DisplayMatchIdRoute: typeof DisplayMatchIdRoute
   MatchMatchIdRoute: typeof MatchMatchIdRoute
@@ -253,6 +266,13 @@ declare module '@tanstack/react-router' {
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mobile': {
+      id: '/mobile'
+      path: '/mobile'
+      fullPath: '/mobile'
+      preLoaderRoute: typeof MobileRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -357,6 +377,7 @@ const rootRouteChildren: RootRouteChildren = {
   AcceptInviteRoute: AcceptInviteRoute,
   AdminRoute: AdminRoute,
   AuthRoute: AuthRoute,
+  MobileRoute: MobileRoute,
   SettingsRoute: SettingsRoute,
   DisplayMatchIdRoute: DisplayMatchIdRoute,
   MatchMatchIdRoute: MatchMatchIdRoute,

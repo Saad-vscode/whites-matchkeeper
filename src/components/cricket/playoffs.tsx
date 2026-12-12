@@ -1,5 +1,6 @@
+import { useMobileUi } from "@/lib/mobile/ui-context";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
-import { Link } from "@tanstack/react-router";
+import { MatchNavigation } from "./match-navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Check, GitBranch, Pencil, Trophy } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -147,6 +148,7 @@ function PlayoffContent({
   syncError: string | null;
   retry: () => void;
 }) {
+  const mobile = useMobileUi();
   const qc = useQueryClient(),
     groups = qualificationGroups(ctx);
   const graphRef = useRef<HTMLDivElement>(null);
@@ -217,6 +219,12 @@ function PlayoffContent({
     setBusy(true);
     setError(null);
     try {
+      if (mobile) {
+        await mobile.app.manage("savePlayoffDraw", [ctx.tournament.id, draft, approve, ctx.token], Number(ctx.token));
+        setEditing(false);
+        await refresh();
+        return;
+      }
       const r = await supabase.rpc("save_playoff_draw", {
         _t: ctx.tournament.id,
         _draw: draft as unknown as Json,
@@ -237,6 +245,12 @@ function PlayoffContent({
     setBusy(true);
     setError(null);
     try {
+      if (mobile) {
+        await mobile.app.manage("decidePlayoffTie", [ctx.tournament.id, decision.node, decision.team, decision.reason, ctx.token], Number(ctx.token));
+        setDecision(null);
+        await refresh();
+        return;
+      }
       const r = await supabase.rpc("decide_playoff_tie", {
         _t: ctx.tournament.id,
         _node: decision.node,
@@ -610,14 +624,13 @@ function BracketCard({
       })}
       <div className="border-t border-slate-100 px-4 py-2.5 text-xs text-slate-500">
         {s.match ? (
-          <Link
-            to="/match/$matchId"
-            params={{ matchId: s.match.id }}
+          <MatchNavigation
+            matchId={s.match.id}
             className="flex items-center justify-between text-teal-700"
           >
             View match
             <ArrowRight size={13} />
-          </Link>
+          </MatchNavigation>
         ) : s.status === "bye" ? (
           "Advances with a bye"
         ) : s.status === "ready" ? (

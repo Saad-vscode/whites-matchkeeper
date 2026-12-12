@@ -1,4 +1,5 @@
-import type { OperationArguments, OperationName, OperationResults } from "../authority-foundation-contracts";
+import type { OperationName, OperationResults } from "../authority-foundation-contracts";
+import type { ProtocolArguments } from "./protocol";
 import { canonical } from "./canonical";
 // Wire shape validation only. Authorization, membership, legal cricket transitions
 // and allowed scoring patch fields still require trusted domain/policy validation.
@@ -55,7 +56,7 @@ export const argumentsChecks = {
   createGroup:tuple(object({tournament_id:str,name:str,team_ids:ids})), updateGroup:tuple(str,str,object({name:str,team_ids:ids})), deleteGroup:tuple(str,str),
   createManualFixture:tuple(manual), editScheduledFixture:tuple(str,revision,object({match_date:ns,scheduled_time:ns,venue:ns})), deleteScheduledFixture:tuple(str), assignFixtureScorer:tuple(str,str),
   saveGeneratedFixtures:tuple(fixture,choice("round_robin","equal"),num,list(tuple(str,str)),uuid),
-  savePlayoffDraw:tuple(str,draw,bool,str), decidePlayoffTie:tuple(str,str,str,str,str), syncPlayoffs:tuple(context),
+  savePlayoffDraw:tuple(str,draw,bool,str), decidePlayoffTie:tuple(str,str,str,str,str), syncPlayoffs:(v: unknown) => tuple(object({tournamentId:uuid,revision}))(v) || tuple(context)(v),
   publishMatchAward:tuple(str,revision), setTournamentPresentation:tuple(str,bool,num), applyScoreOperation:tuple(str,revision,score),
 } satisfies Record<OperationName, Check>;
 const idResult = object({id:str});
@@ -69,9 +70,9 @@ export const resultChecks = {
   publishMatchAward:nullable(object({score_revision:revision,published_at:str})), setTournamentPresentation:choice(null),
   applyScoreOperation:object({match,deliveries:list(delivery)}),
 } satisfies Record<OperationName, Check>;
-export function parseArguments<K extends OperationName>(operation: K, value: unknown): OperationArguments[K] {
+export function parseArguments<K extends OperationName>(operation: K, value: unknown): ProtocolArguments[K] {
   if (!argumentsChecks[operation](value)) throw new Error("invalid operation arguments");
-  return value as OperationArguments[K];
+  return value as ProtocolArguments[K];
 }
 export function decodeResult<K extends OperationName>(operation: K, value: unknown): OperationResults[K] {
   if (!resultChecks[operation](value)) throw new Error("invalid business result");

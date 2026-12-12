@@ -1,3 +1,5 @@
+import { useMobileUi } from "@/lib/mobile/ui-context";
+import { MatchNavigation } from "./match-navigation";
 import { useFeatureAccess } from "@/lib/feature-access";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -333,9 +335,8 @@ function MatchCard({
               : "Match in progress"));
   return (
     <article className="rounded-2xl border border-border bg-white shadow-sm">
-      <Link
-        to="/match/$matchId"
-        params={{ matchId: m.id }}
+      <MatchNavigation
+        matchId={m.id}
         className="block rounded-2xl p-4 transition-colors hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600 sm:p-5"
       >
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -376,13 +377,13 @@ function MatchCard({
         <p className="mt-4 border-t border-border pt-3 text-sm font-medium text-teal-700">
           {situation}
         </p>
-      </Link>
+      </MatchNavigation>
       {canScore && m.status !== "cancelled" && (
         <div className="border-t border-border px-4 py-3">
           <Button asChild size="sm" variant="outline">
-            <Link to="/score/$matchId" params={{ matchId: m.id }}>
+            <MatchNavigation matchId={m.id} score>
               {m.status === "scheduled" ? "Start match" : "Scoring controls"}
-            </Link>
+            </MatchNavigation>
           </Button>
         </div>
       )}
@@ -573,9 +574,11 @@ export function TournamentPage({
   tournamentId: string;
   management?: boolean;
 }) {
+  const mobile = useMobileUi();
+  const app = mobile?.app;
   const { user } = useUser();
   const qc = useQueryClient();
-  const query = useTournament(tournamentId);
+  const query = useTournament(tournamentId, app);
   const { allows } = useFeatureAccess({ tournament: tournamentId });
   const [tab, setTab] = useState<Tab>("home");
   const [generatorOpen, setGeneratorOpen] = useState(false);
@@ -589,9 +592,10 @@ export function TournamentPage({
     .sort()
     .join(",");
   const { data: permissions } = useQuery({
-    queryKey: ["tournament-permissions", tournamentId, user?.id, ids],
+    queryKey: app ? ["tournament-permissions", tournamentId, user?.id, ids, app.mode] : ["tournament-permissions", tournamentId, user?.id, ids],
     enabled: !!user,
     queryFn: async () => {
+      if (app) return { owner: true, scoreIds: (await app.readManagement()).scoreIds };
       const [owner, scoring] = await Promise.all([
         supabase.rpc("is_tournament_owner", { _t: tournamentId }),
         Promise.all(
@@ -621,6 +625,7 @@ export function TournamentPage({
   const reload = async () => {
     await qc.invalidateQueries({ queryKey: ["tournament", tournamentId] });
     await qc.invalidateQueries({ queryKey: ["my-tournaments"] });
+    if (mobile) await qc.invalidateQueries({ queryKey: ["mobile-session", tournamentId] });
     setEditor(null);
   };
   const [deletingMatch, setDeletingMatch] = useState<string | null>(null);
@@ -635,6 +640,12 @@ export function TournamentPage({
       return;
     setDeletingMatch(row.m.id);
     try {
+      if (mobile) {
+        await mobile.app.manage("deleteScheduledFixture", [row.m.id], mobile.revision, row.m);
+        toast.success("Scheduled match deleted on this phone");
+        await reload();
+        return;
+      }
       const { error } = await supabase.rpc("delete_scheduled_match", { _match: row.m.id });
       if (error) {
         if (error.code === "PGRST202")
@@ -708,6 +719,13 @@ export function TournamentPage({
       return;
     setDeleting(true);
     try {
+      if (mobile) {
+        if (kind === "team") await mobile.app.manage("deleteTeam", [tournamentId, id], mobile.revision);
+        else await mobile.app.manage("deleteGroup", [tournamentId, id], mobile.revision);
+        setSelectedTeam(null);
+        await reload();
+        return;
+      }
       const { error } = await supabase
         .from(kind === "team" ? "tournament_teams" : "tournament_groups")
         .delete()
@@ -743,9 +761,7 @@ export function TournamentPage({
         <Button className="mt-5" onClick={() => query.refetch()}>
           Try again
         </Button>
-        <Link to="/" className="ml-4 underline">
-          Go home
-        </Link>
+        {mobile ? <Button variant="ghost" onClick={mobile.back}>Tournaments</Button> : <Link to="/" className="ml-4 underline">Go home</Link>}
       </div>
     );
   const { tournament: t, teams, groups, matches } = query.data;
@@ -832,13 +848,13 @@ export function TournamentPage({
       <div className="mx-auto max-w-5xl border-x border-slate-100">
         {restricted && <div role="status" className="border-b border-border bg-muted p-4 text-sm text-foreground">This tournament is {query.data?.tournament?.platform_archived ? 'archived' : 'disabled'} and read-only. Scoring and changes are paused by platform administration. Existing results are preserved.</div>}
         <header className="relative flex h-20 items-center justify-center border-b border-slate-100 px-16">
-          <Link
+          {mobile ? <button type="button" aria-label="Back" onClick={mobile.back} className="absolute left-4 rounded-full p-2 hover:bg-slate-50"><ArrowLeft size={24} /></button> : <Link
             to={management ? "/dashboard" : "/"}
             aria-label="Back"
             className="absolute left-4 rounded-full p-2 hover:bg-slate-50"
           >
             <ArrowLeft size={24} />
-          </Link>
+          </Link>}
           <h1 className="truncate text-xl font-bold tracking-tight">Tournament</h1>
         </header>
         <Tabs value={tab} onValueChange={changeTab}>
@@ -922,8 +938,9 @@ export function TournamentPage({
                 </p>
               </div>
               <div className="flex gap-5">
-                <ShareTournament tournament={t} />
-                {canManage && (
+                {!mobile && <ShareTournament tournament={t} />}
+                {canManage && mobile && <Button variant="outline" onClick={mobile.openSettings}>Edit tournament</Button>}
+                {canManage && !mobile && (
                   <Link
                     className="tournament-icon-action"
                     to="/tournaments/$tournamentId/edit"
@@ -958,7 +975,7 @@ export function TournamentPage({
                 </Button>
               </div>
             )}
-            {honours && !!user && (permissions?.owner || !!permissions?.scoreIds.length) && <HonoursControl id={t.id}/>}
+            {!mobile && honours && !!user && (permissions?.owner || !!permissions?.scoreIds.length) && <HonoursControl id={t.id}/>}
             {honours ? (
               <TournamentHonours awardsAllowed={allows("awards")} honours={honours} teams={teams} summary={summary} />
             ) : (
@@ -1014,6 +1031,8 @@ export function TournamentPage({
           <TabsContent value="teams" className="m-0 p-5 sm:p-8">
             {editor?.kind === "team" && canManage && user ? (
               <TeamEditor
+                editId={editor.id}
+                localRevision={query.data.localRevision}
                 key={editor.id ?? "new"}
                 tournamentId={t.id}
                 userId={user.id}
@@ -1282,6 +1301,8 @@ export function TournamentPage({
             {editor?.kind === "group" && canManage && (
               <div className="mb-8">
                 <GroupEditor
+                  editId={editor.id}
+                  localRevision={query.data.localRevision}
                   key={editor.id ?? "new"}
                   tournamentId={t.id}
                   teams={teams}

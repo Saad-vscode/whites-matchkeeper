@@ -37,7 +37,7 @@ export type UntrustedMutation<K extends OperationName = OperationName> = Readonl
   scope: TournamentScope;
   request: MutationRequest<K>;
 }>;
-export type CapabilityOperation = Exclude<keyof OperationArguments, "applyScoreOperation"> | `score:${ScoreOperation["kind"]}` | "loadFixtureContext" | "readPrivateChanges" | "publishOutbox" | "recoverActorDrafts";
+export type CapabilityOperation = Exclude<keyof OperationArguments, "applyScoreOperation"> | `score:${ScoreOperation["kind"]}` | "loadFixtureContext" | "readPrivateChanges" | "publishOutbox" | "recoverActorDrafts" | "readScoreSnapshot";
 
 /** Non-exported brands prevent accidental structural substitution only. They are
  * NOT cryptographic proof; casts/untrusted deserialization can forge TS types.

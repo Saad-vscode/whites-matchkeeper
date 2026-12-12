@@ -15,7 +15,8 @@ vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: [] }) }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: mocks.from } }));
 vi.mock("sonner", () => ({ toast: { error: mocks.error, success: vi.fn() } }));
-import { TeamEditor } from "./tournament-actions";
+import { MobileUiContext, type MobileUi } from "@/lib/mobile/ui-context";
+import { GroupEditor, TeamEditor } from "./tournament-actions";
 
 describe("team player registration", () => {
   beforeEach(() => {
@@ -127,4 +128,53 @@ describe("team player registration", () => {
     expect(done).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: "Captain name" })).toHaveValue("Chamal");
   });
+});
+
+it.each(["team", "group"] as const)("never upgrades an open Mobile %s edit to a newer revision", kind => {
+  const manage = vi.fn();
+  const team = { ...teamFixture("team", "Lions"), captain: "Alex", vice_captain: "Sam" };
+  const group = { id: "group", name: "Original", tournament_id: "tour", created_at: "", team_ids: [team.id] };
+  const onDone = vi.fn();
+  const onCancel = vi.fn();
+  const editor = (revision: number) => (
+    <MobileUiContext.Provider value={{ app: { manage }, revision } as unknown as MobileUi}>
+      {kind === "team"
+        ? <TeamEditor tournamentId="tour" localRevision={revision} userId="owner" team={team} onDone={onDone} onCancel={onCancel} />
+        : <GroupEditor tournamentId="tour" localRevision={revision} teams={[team]} groups={[group]} group={group} onDone={onDone} onCancel={onCancel} />}
+    </MobileUiContext.Provider>
+  );
+  const view = render(editor(1));
+  const field = kind === "team" ? "Lions" : "Original";
+  fireEvent.change(screen.getByDisplayValue(field), { target: { value: "Unsaved draft" } });
+  view.rerender(editor(2));
+  fireEvent.click(screen.getByRole("button", { name: "Save " + kind }));
+  expect(manage).not.toHaveBeenCalled();
+  expect(onDone).not.toHaveBeenCalled();
+  expect(screen.getByDisplayValue("Unsaved draft")).toBeInTheDocument();
+  expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining("cancel and reopen"));
+  cleanup();
+});
+
+it.each(["team", "group"] as const)("rejects an open Mobile %s edit after another connection deletes the target", kind => {
+  const manage = vi.fn();
+  const team = { ...teamFixture("team", "Lions"), captain: "Alex", vice_captain: "Sam" };
+  const group = { id: "group", name: "Original", tournament_id: "tour", created_at: "", team_ids: [team.id] };
+  const onDone = vi.fn();
+  const onCancel = vi.fn();
+  const editor = (deleted: boolean) => (
+    <MobileUiContext.Provider value={{ app: { manage }, revision: deleted ? 2 : 1 } as unknown as MobileUi}>
+      {kind === "team"
+        ? <TeamEditor editId={team.id} tournamentId="tour" localRevision={deleted ? 2 : 1} userId="owner" team={deleted ? undefined : team} onDone={onDone} onCancel={onCancel} />
+        : <GroupEditor editId={group.id} tournamentId="tour" localRevision={deleted ? 2 : 1} teams={[team]} groups={deleted ? [] : [group]} group={deleted ? undefined : group} onDone={onDone} onCancel={onCancel} />}
+    </MobileUiContext.Provider>
+  );
+  const view = render(editor(false));
+  fireEvent.change(screen.getByDisplayValue(kind === "team" ? "Lions" : "Original"), { target: { value: "Retained draft" } });
+  view.rerender(editor(true));
+  fireEvent.click(screen.getByRole("button", { name: "Save " + kind }));
+  expect(manage).not.toHaveBeenCalled();
+  expect(onDone).not.toHaveBeenCalled();
+  expect(screen.getByDisplayValue("Retained draft")).toBeInTheDocument();
+  expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining("no longer exists"));
+  cleanup();
 });

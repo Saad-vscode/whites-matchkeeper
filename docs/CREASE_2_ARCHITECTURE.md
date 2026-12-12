@@ -225,6 +225,12 @@ Run desktop publisher in a separate process with bounded connections/CPU/memory;
 
 Network errors retain the queue. Authentication denial pauses publication for renewal; schema mismatch pauses for a compatible publisher; conflicts require operator resolution. Automatic retries do not rewrite revisions. Drain fairly across tournaments after reconnect and do not replay old highlights. Track pending count/bytes/age, local committed revision, cloud accepted revision and projection revision independently. Foreground scoring never awaits cloud auth refresh, Redis, projection or licence-service response.
 
+## Phase 10 through 12 delivery constraints
+
+Phase 10 replaces Lovable runtime dependency with independently controlled Supabase infrastructure. Mobile and Desktop & TV publish asynchronously from durable outboxes; no cloud response gates authoritative local scoring. Publish incremental changes and bounded batches where appropriate.
+
+Phases 11 and 12 target free tiers first. Spectators read published cloud/cache data only, never the scorer's device. Use compact public projections, shared Redis and visibility-safe CDN edge caching, adaptive conditional polling, request coalescing and rate limiting. Configure request, connection and bandwidth budgets; measure admitted spectator capacity against the selected providers' current quotas. These are measured limits, not unlimited-capacity guarantees. On cache or cloud failure serve eligible last-known scores with source synchronization timestamps, or a bounded unavailable response; never allow uncontrolled direct database fallback.
+
 ## 9. Redis and public projections
 
 Cloud PostgreSQL stores synchronized raw records, durable ingestion receipts and rebuildable public projections. A durable post-commit projection job derives compact score, batter/bowler figures, extras, partnership, target/RRR, standings, statistics and honors using the same domain code. Redis is a cache; it holds no sole copy of accepted scores or deduplication receipts.

@@ -1,4 +1,6 @@
 import { ballTransition, undoTransition } from "@/lib/cricket/scoring-transition";
+import { useMobileUi } from "@/lib/mobile/ui-context";
+import type { TournamentRow } from "@/lib/cricket/tournament-types";
 import { useFeatureAccess } from "@/lib/feature-access";
 import { TournamentName } from "@/components/cricket/tournament-name";
 import { MatchAward } from "@/components/cricket/match-award";
@@ -78,7 +80,7 @@ function ScorePage() {
   const { matchId } = Route.useParams();
   const { user } = Route.useRouteContext();
   const lm = useScoring(matchId, user.id);
-  const { match, derived } = lm;
+  const { match } = lm;
   useTvPreparation(match);
   const playoffs = usePlayoffs(match?.tournament_id ?? undefined, !!match && !!playoffNode(match), lm.pending === 0 && !lm.conflict && lm.online && !lm.syncing);
   const { data: tournament } = useQuery({
@@ -95,15 +97,25 @@ function ScorePage() {
       return data;
     },
   });
+  return <ScoreWorkspace lm={lm} tournament={tournament} playoffStatus={playoffs} />;
+}
+
+export function ScoreWorkspace({ lm, tournament, playoffStatus }: {
+  lm: LM;
+  tournament?: TournamentRow | undefined;
+  playoffStatus?: Pick<ReturnType<typeof usePlayoffs>, "syncError" | "retrySync">;
+}) {
+  const mobile = useMobileUi();
+  const { match, derived } = lm;
   const [tab, setTab] = useState<"scoring" | "scorecard" | "balls" | "info">("scoring");
 
   if (!match || !derived)
     return (
       <Centered>
-        {lm.error ??
+        {lm.error ?? (mobile ? "Loading local match…" :
           (lm.online
             ? "Loading match…"
-            : "This match has not been opened on this device yet. Connect once to score offline.")}
+            : "This match has not been opened on this device yet. Connect once to score offline."))}
       </Centered>
     );
 
@@ -118,26 +130,32 @@ function ScorePage() {
             "h-20 max-w-5xl px-5 sm:px-8",
           )}
         >
-          <Link
+          {mobile ? <Button variant="ghost" onClick={mobile.back}>← Matches</Button> : <Link
             to={match.tournament_id ? "/tournaments/$tournamentId/manage" : "/dashboard"}
             params={{ tournamentId: match.tournament_id ?? "" }}
             className="text-sm font-semibold text-primary"
           >
             ← Matches
-          </Link>
-          <ConnBadge conn={lm.conn} lastUpdated={lm.lastUpdated} />
+          </Link>}
+          {!mobile && <ConnBadge conn={lm.conn} lastUpdated={lm.lastUpdated} />}
         </div>
       </div>
       <main className={cn("mx-auto space-y-3", "max-w-5xl px-4 py-5 pb-10 sm:px-8 sm:py-8")}>
-        <SyncBanner lm={lm} />
-        {playoffs.syncError && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Playoff progression: {playoffs.syncError} <button className="underline" onClick={playoffs.retrySync}>Retry</button></p>}
-        <MatchAward match={match} deliveries={lm.deliveries} canPublish blocked={lm.pending > 0 || lm.conflict || !lm.online} />
+        {mobile ? lm.error && <p role="alert" className="rounded-lg border p-3">{lm.error}</p> : <SyncBanner lm={lm} />}
+        {playoffStatus?.syncError && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Playoff progression: {playoffStatus?.syncError} <button className="underline" onClick={playoffStatus?.retrySync}>Retry</button></p>}
+        <MatchAward match={match} deliveries={lm.deliveries} canPublish blocked={lm.pending > 0 || lm.conflict || (!mobile && !lm.online)} />
         <LegacyRunOutCorrection lm={lm} />
-        {needsToss ? (
-          <TossSetup
-            match={match}
-            onSave={(patch) => lm.mutate({ kind: "state", delivery: null, patch, reason: "" })}
-          />
+        {mobile && match.status === "cancelled" ? <p role="status">This match was cancelled.</p> : needsToss ? (
+          <>
+            <TossSetup
+              match={match}
+              onSave={(patch) => lm.mutate({ kind: "state", delivery: null, patch, reason: "" })}
+            />
+            {mobile && match.status === "scheduled" && <Button variant="outline" disabled={lm.syncing || lm.pending > 0} onClick={() => {
+              if (confirm("Cancel this fixture? Its record will be kept without a result."))
+                void lm.mutate({ kind: "state", delivery: null, patch: { status: "cancelled" }, reason: "Cancelled before the toss" });
+            }}>Cancel fixture</Button>}
+          </>
         ) : (
           <>
             <UnderlineTabs
@@ -160,6 +178,8 @@ function ScorePage() {
               />
             )}
             {tab === "balls" && (
+              <>
+              {mobile && <HistoricalCorrection lm={lm} />}
               <Balls
                 d={derived}
                 inn1={lm.deliveries.filter((b) => b.innings === 1)}
@@ -167,6 +187,7 @@ function ScorePage() {
                 n1={teamName(match, battingSide(match, 1))}
                 n2={teamName(match, battingSide(match, 2))}
               />
+              </>
             )}
             {tab === "info" && (
               <>
@@ -175,8 +196,7 @@ function ScorePage() {
                   tour={tournament ?? null}
                   look={(side) => ({ name: teamName(match, side), color: null, logo: null })}
                 />
-                <ShareLinks match={match} />
-                <ScorerAdmin match={match} />
+                {!mobile && <><ShareLinks match={match} /><ScorerAdmin match={match} /></>}
               </>
             )}
           </>
@@ -184,6 +204,40 @@ function ScorePage() {
       </main>
     </div>
   );
+}
+
+function HistoricalCorrection({ lm }: { lm: LM }) {
+  const [id, setId] = useState("");
+  const ball = lm.deliveries.find(entry => entry.id === id);
+  if (!lm.deliveries.length) return null;
+  return <section className="space-y-3 rounded-xl border bg-card p-4">
+    <Label htmlFor="correction-ball">Correct a recorded delivery</Label>
+    <select id="correction-ball" className="w-full rounded-md border p-2" value={id} onChange={e => setId(e.target.value)}>
+      <option value="">Choose a delivery</option>
+      {lm.deliveries.map(d => <option key={d.id} value={d.id}>Innings {d.innings} · Delivery {d.seq} · {d.striker}</option>)}
+    </select>
+    {ball && <CorrectionForm key={id} ball={ball} lm={lm} onSaved={() => setId("")} />}
+  </section>;
+}
+
+function CorrectionForm({ ball, lm, onSaved }: { ball: Delivery; lm: LM; onSaved: () => void }) {
+  const [runs, setRuns] = useState(ball.runs_bat);
+  const [extras, setExtras] = useState(ball.extras);
+  const [type, setType] = useState(ball.extra_type);
+  const [reason, setReason] = useState("");
+  return <form className="grid gap-3" onSubmit={async event => {
+    event.preventDefault();
+    if (!reason.trim() || lm.syncing || lm.pending) return;
+    if (await lm.mutate({ kind: "edit", delivery: { ...ball, runs_bat: runs, extras, extra_type: type }, patch: {}, reason: reason.trim() })) onSaved();
+  }}>
+    <label className="grid gap-1 text-sm">Runs off bat<input className="rounded-md border p-2" type="number" min="0" max="99" required value={runs} onChange={e => setRuns(e.target.valueAsNumber)} /></label>
+    <label className="grid gap-1 text-sm">Extra type<select className="rounded-md border p-2" value={type} onChange={e => setType(e.target.value as ExtraType)}>
+      {(["none", "wide", "noball", "bye", "legbye", "penalty"] as const).map(value => <option key={value}>{value}</option>)}
+    </select></label>
+    <label className="grid gap-1 text-sm">Extra runs<input className="rounded-md border p-2" type="number" min="0" max="99" required value={extras} onChange={e => setExtras(e.target.valueAsNumber)} /></label>
+    <label className="grid gap-1 text-sm">Reason<input className="rounded-md border p-2" required maxLength={500} value={reason} onChange={e => setReason(e.target.value)} /></label>
+    <Button disabled={!reason.trim() || lm.syncing || lm.pending > 0}>Save correction on this phone</Button>
+  </form>;
 }
 
 /** Classify older run-outs without changing the delivery, score, or ball order. */
@@ -196,7 +250,8 @@ export function LegacyRunOutCorrection({ lm }: { lm: LM }) {
   const batting = battingSide(match, legacy.innings);
   const fielders = batting === "A" ? match.team_b_players : batting === "B" ? match.team_a_players : [];
   const otherFielders = fielders.filter(name => name && name !== legacy.wicket?.fielder);
-  const blocked = lm.pending > 0 || lm.conflict || !lm.online || lm.syncing;
+  const mobile = useMobileUi();
+  const blocked = lm.pending > 0 || lm.conflict || (!mobile && !lm.online) || lm.syncing;
   const save = async () => {
     if (!type || (type === "assisted" && !assistant)) return;
     const accepted = await lm.mutate({
@@ -223,7 +278,7 @@ export function LegacyRunOutCorrection({ lm }: { lm: LM }) {
       </label>}
       <Button disabled={blocked || !type || (type === "assisted" && !assistant)} onClick={() => void save()}>Save run-out credit</Button>
     </div>
-    {blocked && <p className="mt-2">Sync scoring changes before editing this record.</p>}
+    {blocked && <p className="mt-2">{mobile ? "Resolve pending local changes before editing this record." : "Sync scoring changes before editing this record."}</p>}
   </section>;
 }
 
@@ -284,7 +339,9 @@ export function TossSetup({
   const [saving, setSaving] = useState(false);
   const [overs, setOvers] = useState(String(match.overs));
   const [balls, setBalls] = useState(String(match.balls_per_over));
-  const { data: formatSupported = false } = useQuery({
+  const mobile = useMobileUi();
+  const { data: supported = false } = useQuery({
+    enabled: !mobile,
     queryKey: ["match-format-support"],
     queryFn: async () => {
       const result = await supabase.rpc("match_format_supported");
@@ -292,6 +349,7 @@ export function TossSetup({
     },
     staleTime: 60000,
   });
+  const formatSupported = !!mobile || supported;
   const validFormat =
     /^\d+$/.test(overs) &&
     Number(overs) >= 1 &&
@@ -476,16 +534,19 @@ function Choice({
 type LM = ReturnType<typeof useScoring>;
 
 export function PlayoffDecider({ lm, onUndo }: { lm: LM; onUndo: () => void }) {
+  const mobile = useMobileUi();
   const [winner, setWinner] = useState<"A" | "B" | "">("");
   const [saving, setSaving] = useState(false);
   const m = lm.match!, d = lm.derived!;
-  const blocked = saving || lm.conflict || lm.pending > 0 || lm.syncing || !lm.online;
+  const blocked = saving || lm.conflict || lm.pending > 0 || lm.syncing || (!mobile && !lm.online);
   const save = async () => {
     if (blocked || (d.needsDecidingToss && !winner)) return;
     setSaving(true);
     try {
-      const { error } = await supabase.rpc("super_over_supported");
-      if (error) throw new Error("Super Over scoring needs the latest database migration. Contact the organizer.");
+      if (!mobile) {
+        const { error } = await supabase.rpc("super_over_supported");
+        if (error) throw new Error("Super Over scoring needs the latest database migration. Contact the organizer.");
+      }
       await lm.mutate({ kind: "state", delivery: null,
         patch: d.needsDecidingToss
           ? { tie_break_toss_winner: winner, status: "completed" }
@@ -508,11 +569,12 @@ export function PlayoffDecider({ lm, onUndo }: { lm: LM; onUndo: () => void }) {
       <Button disabled={blocked || (d.needsDecidingToss && !winner)} onClick={() => void save()}>{d.needsDecidingToss ? "Confirm toss winner and finish match" : "Start Super Over"}</Button>
       <Button variant="outline" disabled={blocked} onClick={onUndo}>Undo last ball</Button>
     </div>
-    {!lm.online || lm.pending > 0 ? <p className="mt-3 text-sm text-muted-foreground">Connect and sync all deliveries before confirming the decider.</p> : null}
+    {!mobile && (!lm.online || lm.pending > 0) ? <p className="mt-3 text-sm text-muted-foreground">Connect and sync all deliveries before confirming the decider.</p> : null}
   </section>;
 }
 
 export function Scorer({ lm }: { lm: LM }) {
+  const mobile = useMobileUi();
   const match = lm.match;
   const d = lm.derived;
   if (!match || !d) return null;
@@ -579,16 +641,16 @@ export function Scorer({ lm }: { lm: LM }) {
     };
     const all = [...lm.deliveries, del];
     const { patch, inningsState } = ballTransition(match, all, del, d, p.swapAfter);
-    if (inningsState.complete) {
+    const accepted = await lm.mutate({ kind: "ball", delivery: del, patch, reason: "" });
+    if (accepted && inningsState.complete) {
       if (patch.status === "innings_break") {
         toast.success("Innings over: " + inningsState.runs + "/" + inningsState.wickets + ". Target " + (inningsState.runs + 1) + ".");
       } else {
         toast.success(derive({ ...match, ...patch }, all).result ?? "Innings complete");
       }
     }
-    await lm.mutate({ kind: "ball", delivery: del, patch, reason: "" });
     setBusy(false);
-    setDialog(null);
+    if (accepted) setDialog(null);
   };
 
   const undo = async () => {
@@ -605,14 +667,14 @@ export function Scorer({ lm }: { lm: LM }) {
       return;
     }
     setBusy(true);
-    await lm.mutate({
+    const accepted = await lm.mutate({
       kind: "undo",
       delivery: last,
       reason: "",
       patch: undoTransition(last),
     });
     setBusy(false);
-    toast("Last ball removed.");
+    if (accepted) toast("Last ball removed.");
   };
 
   const rr = runRate(s.runs, s.legalBalls, d.cfg.ballsPerOver);
@@ -742,7 +804,7 @@ export function Scorer({ lm }: { lm: LM }) {
       {match.status === "completed" && !d.needsSuperOver && !d.needsDecidingToss && (
         <div className="rounded-lg border-2 border-primary bg-card p-4 text-center">
           <div className="font-display text-2xl font-bold text-primary">{d.result}</div>
-          {match.tie_break_toss_winner && <Button variant="outline" size="sm" className="mt-2 mr-2" disabled={busy || lm.conflict || lm.pending > 0 || !lm.online} onClick={() => lm.mutate({ kind: "state", delivery: null, patch: { tie_break_toss_winner: null, status: "paused" }, reason: "Reopened deciding toss for correction" })}>Correct deciding toss</Button>}
+          {match.tie_break_toss_winner && <Button variant="outline" size="sm" className="mt-2 mr-2" disabled={busy || lm.conflict || lm.pending > 0 || (!mobile && !lm.online)} onClick={() => lm.mutate({ kind: "state", delivery: null, patch: { tie_break_toss_winner: null, status: "paused" }, reason: "Reopened deciding toss for correction" })}>Correct deciding toss</Button>}
           <Button variant="ghost" size="sm" className="mt-2" onClick={() => setConfirmUndo(true)}>
             Undo last ball
           </Button>
@@ -759,7 +821,7 @@ export function Scorer({ lm }: { lm: LM }) {
           live={{}}
           eligibility={() => null}
           onSave={(v) => updateLive({ status: "live", live: { innings, ...v } as never })}
-          onSelection={(v) => updateLive({ status: "live", live: { innings, ...v } as never })}
+          onSelection={mobile ? undefined : (v) => updateLive({ status: "live", live: { innings, ...v } as never })}
           onUndo={() => setConfirmUndo(true)}
         />
       )}
@@ -780,7 +842,7 @@ export function Scorer({ lm }: { lm: LM }) {
           live={live}
           eligibility={(n) => bowlerEligibility(s, d.cfg, n)}
           onSave={(v) => updateLive({ status: "live", live: { ...live, innings, ...v } as never })}
-          onSelection={(v) => updateLive({ status: "live", live: { ...live, innings, ...v } as never })}
+          onSelection={mobile ? undefined : (v) => updateLive({ status: "live", live: { ...live, innings, ...v } as never })}
           onUndo={lm.deliveries.length ? () => setConfirmUndo(true) : undefined}
         />
       )}
@@ -864,8 +926,7 @@ export function Scorer({ lm }: { lm: LM }) {
         </section>
       )}
 
-      <ShareLinks match={match} />
-      <ScorerAdmin match={match} />
+      {!mobile && <><ShareLinks match={match} /><ScorerAdmin match={match} /></>}
 
       <ExtrasDialog
         key={dialog ?? "closed"}
@@ -937,7 +998,7 @@ export function Scorer({ lm }: { lm: LM }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Undo the last ball?</AlertDialogTitle>
             <AlertDialogDescription>
-              All totals will be recalculated and viewers will see the correction.
+              {mobile ? "All local totals will be recalculated from the remaining deliveries." : "All totals will be recalculated and viewers will see the correction."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1034,7 +1095,7 @@ export function SelectPlayers({
   eligibility: (n: string) => string | null;
   onSave: (v: Partial<LiveState>) => void;
   onUndo?: (() => void) | undefined;
-  onSelection?: (v: Partial<LiveState>) => Promise<unknown>;
+  onSelection?: ((v: Partial<LiveState>) => Promise<unknown>) | undefined;
 }) {
   const [striker, setStriker] = useState<string | null>(null);
   const [non, setNon] = useState<string | null>(null);

@@ -90,7 +90,7 @@ function instrumentFactory(factory: IDBFactory, control: FaultControl): IDBFacto
   });
 }
 
-export async function mobileHarness(factory: IDBFactory = indexedDB) {
+export async function mobileHarness(factory: IDBFactory = indexedDB, seed = mobileSeed) {
   const name = "crease-test-" + crypto.randomUUID();
   const signer = await testSigner();
   const control: FaultControl = {};
@@ -110,7 +110,7 @@ export async function mobileHarness(factory: IDBFactory = indexedDB) {
     return host;
   };
   const first = await open();
-  await first.administration.provision(mobileSeed);
+  await first.administration.provision(seed);
   const sign = signer.sign;
   const submit = async <K extends OperationName>(c: Command<K>, host = first) =>
     host.repository.commit(await host.repository.prepare(c, await sign(c as Command)));

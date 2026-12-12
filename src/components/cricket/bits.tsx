@@ -1,3 +1,4 @@
+import { useMobileUi } from "@/lib/mobile/ui-context";
 import { usePlatformRole } from "@/lib/platform-admin";
 import { PlatformModeSwitch } from "@/components/platform-mode-switch";
 import { useEffect, useState } from "react";
@@ -13,17 +14,19 @@ import { Settings2, LayoutGrid, UserRound, LogOut, ChevronDown } from "lucide-re
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 
 export function useUser() {
+  const app = useMobileUi()?.app;
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
+    if (app) return;
     supabase.auth.getUser().then(({ data }) => {
       setUser(data.user);
       setReady(true);
     });
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setUser(s?.user ?? null));
     return () => data.subscription.unsubscribe();
-  }, []);
-  return { user, ready };
+  }, [app]);
+  return app ? { user: { id: app.actor } as User, ready: true } : { user, ready };
 }
 
 export function BallChip({ d, size = "md" }: { d: Delivery; size?: "md" | "lg" | "xl" }) {

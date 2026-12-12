@@ -1,3 +1,4 @@
+import { useMobileUi } from "@/lib/mobile/ui-context";
 import { useFeatureAccess } from "@/lib/feature-access";
 import { useRef, useState } from "react";
 import { Loader2, Upload, X } from "lucide-react";
@@ -23,6 +24,7 @@ export function TournamentForm({
   onSaved?: () => Promise<void>;
   onCancel?: () => void;
 }) {
+  const mobile = useMobileUi();
   const { allows } = useFeatureAccess({ tournament: tournament?.id });
   const navigate = useNavigate();
   // SELECT * reflects the deployed schema, including legacy databases.
@@ -31,6 +33,7 @@ export function TournamentForm({
     tournament?.rules && typeof tournament.rules === "object" && !Array.isArray(tournament.rules)
       ? tournament.rules
       : {};
+  const [baseRevision] = useState(mobile?.revision);
   const [f, setF] = useState({
     name: tournament?.name ?? "",
     short: tournament?.short_name ?? "",
@@ -112,6 +115,10 @@ export function TournamentForm({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (mobile && tournament && (baseRevision === undefined || baseRevision !== mobile.revision)) {
+      toast.error("This editor is out of date. Copy any unsaved changes, then cancel and reopen to load the latest version.");
+      return;
+    }
     if (busy || logoBusy) return;
     if (!f.name.trim()) {
       toast.error("Enter a tournament name.");
@@ -155,7 +162,12 @@ export function TournamentForm({
             }
           : {}),
       };
-      if (tournament) {
+      if (mobile) {
+        if (tournament) await mobile.app.manage("updateTournamentConfiguration", [tournament.id, values], baseRevision!);
+        else await mobile.app.create(values);
+        await onSaved?.();
+        toast.success("Tournament saved on this phone");
+      } else if (tournament) {
         const { error } = await supabase
           .from("tournaments")
           .update(values)

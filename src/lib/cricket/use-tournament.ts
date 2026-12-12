@@ -1,3 +1,4 @@
+import type { TournamentReader } from "./tournament-repository";
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -20,13 +21,14 @@ export async function allRows<T>(
   }
 }
 
-export function useTournament(tournamentId: string) {
+export function useTournament(tournamentId: string, app?: TournamentReader) {
   const qc = useQueryClient();
-  const queryKey = ["tournament", tournamentId];
+  const queryKey = app ? ["tournament", tournamentId, "mobile"] : ["tournament", tournamentId];
   const query = useQuery({
     queryKey,
-    refetchInterval: 15000,
+    refetchInterval: app ? 3000 : 15000,
     queryFn: async () => {
+      if (app) return app.readTournament(tournamentId);
       const [t, teams, matches] = await Promise.all([
         supabase.from("tournaments").select("*").eq("id", tournamentId).maybeSingle(),
         allRows<Tables<"tournament_teams">>((from, to) =>
@@ -93,6 +95,7 @@ export function useTournament(tournamentId: string) {
     .join(",");
   const groupsAvailable = query.data?.schemaPending === false;
   useEffect(() => {
+    if (app) return;
     const ids = new Set(matchIds.split(","));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = () => {
@@ -158,6 +161,6 @@ export function useTournament(tournamentId: string) {
       window.removeEventListener("online", refresh);
       void supabase.removeChannel(channel);
     };
-  }, [tournamentId, matchIds, qc, groupsAvailable]);
+  }, [tournamentId, matchIds, qc, groupsAvailable, app]);
   return query;
 }

@@ -10,9 +10,29 @@ it("preserves manual payload compatibility and selected-id result", () => {
   expectTypeOf<ReturnType<ManualFixtureCreator["createManualFixture"]>>().toEqualTypeOf<Promise<{ id: string }>>();
   const ast = ts.createSourceFile("actions.tsx", readFileSync(resolve("src/components/cricket/tournament-actions.tsx"), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const fields: string[][] = [];
+  function insertLiteral(call: ts.CallExpression): ts.Expression | undefined {
+    const input = call.arguments[0];
+    if (!input || !ts.isIdentifier(input)) return input;
+    // The existing Cloud insert can consume the same literal as the Mobile
+    // writer. Resolve a preceding block-local const but still check every key.
+    let block: ts.Node | undefined = call.parent;
+    while (block && !ts.isBlock(block)) block = block.parent;
+    if (!block) return undefined;
+    for (const statement of block.statements) {
+      if (statement.pos >= call.pos) break;
+      if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
+      for (const declaration of statement.declarationList.declarations) {
+        if (ts.isIdentifier(declaration.name) && declaration.name.text === input.text) return declaration.initializer;
+      }
+    }
+    return undefined;
+  }
   function visit(n: ts.Node) {
-    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "insert" && n.arguments[0] && ts.isObjectLiteralExpression(n.arguments[0]))
-      fields.push(n.arguments[0].properties.filter(ts.isPropertyAssignment).map(p => p.name.getText(ast)).sort());
+    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "insert") {
+      const input = insertLiteral(n);
+      if (input && ts.isObjectLiteralExpression(input))
+        fields.push(input.properties.filter(ts.isPropertyAssignment).map(p => p.name.getText(ast)).sort());
+    }
     ts.forEachChild(n, visit);
   }
   visit(ast);

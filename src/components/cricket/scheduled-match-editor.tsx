@@ -1,3 +1,4 @@
+import { useMobileUi } from "@/lib/mobile/ui-context";
 import { useState } from "react";
 import type { Tables } from "@/integrations/supabase/types";
 import { supabase } from "@/integrations/supabase/client";
@@ -15,6 +16,7 @@ export function ScheduledMatchEditor({
   onDone: () => Promise<void>;
   onCancel: () => void;
 }) {
+  const mobile = useMobileUi();
   const [date, setDate] = useState(match.match_date ?? "");
   const [time, setTime] = useState(match.scheduled_time ?? "");
   const [venue, setVenue] = useState(match.venue ?? "");
@@ -27,6 +29,14 @@ export function ScheduledMatchEditor({
         if (busy) return;
         setBusy(true);
         try {
+          if (mobile) {
+            await mobile.app.manage("editScheduledFixture", [match.id, match.score_revision, {
+              match_date: date || null, scheduled_time: time || null, venue: venue.trim() || null,
+            }], mobile.revision, match);
+            toast.success("Scheduled match saved on this phone");
+            await onDone();
+            return;
+          }
           const { error } = await supabase.rpc("edit_scheduled_match", {
             _match: match.id,
             _expected: match.score_revision,

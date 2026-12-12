@@ -1,10 +1,12 @@
 vi.mock("@/lib/feature-access", async (original) => { const module = await original<typeof import("@/lib/feature-access")>(); const access = module.allFeatures(true); return { ...module, useFeatureAccess: () => ({ allows: () => true, access }) }; });
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (config: unknown) => config,
   Link: () => null,
 }));
+const scoreToast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
+vi.mock("sonner", () => ({ toast: scoreToast }));
 import { SelectPlayers, ExtrasDialog, Scorer, LegacyRunOutCorrection } from "@/routes/_authenticated/score.$matchId";
 import { deliveryFixture, matchFixture } from "@/test/tournament-fixtures";
 import { derive } from "@/lib/cricket/match";
@@ -217,3 +219,37 @@ it("classifies a legacy run-out through an audited edit without changing its run
   }));
 });
 vi.mock("@/lib/cricket/tournament-branding", () => ({ useTournamentBranding: () => ({ data: null }) }));
+
+it("announces innings completion and undo only after acceptance", async () => {
+  scoreToast.mockClear();
+  scoreToast.success.mockClear();
+  const match = matchFixture({
+    balls_per_over: 2,
+    status: "live",
+    live: { innings: 1, striker: "Alex", nonStriker: "Sam", bowler: "Lee" },
+  });
+  const deliveries = [deliveryFixture({ bowler: "Lee" })];
+  let complete!: (accepted: boolean) => void;
+  const mutate = vi.fn(() => new Promise<boolean>(resolve => { complete = resolve; }));
+  const lm = { match, deliveries, derived: derive(match, deliveries), mutate, pending: 0, online: true, conflict: false } as unknown as ReturnType<typeof useScoring>;
+  render(<Scorer lm={lm} />);
+  const ball = screen.getByRole("button", { name: "1" });
+  fireEvent.click(ball);
+  expect(scoreToast.success).not.toHaveBeenCalled();
+  await act(async () => complete(false));
+  expect(scoreToast.success).not.toHaveBeenCalled();
+  fireEvent.click(ball);
+  await act(async () => complete(true));
+  expect(scoreToast.success).toHaveBeenCalledWith(expect.stringContaining("Innings over"));
+  const undo = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Undo ball" }));
+  };
+  undo();
+  expect(scoreToast).not.toHaveBeenCalledWith("Last ball removed.");
+  await act(async () => complete(false));
+  expect(scoreToast).not.toHaveBeenCalledWith("Last ball removed.");
+  undo();
+  await act(async () => complete(true));
+  expect(scoreToast).toHaveBeenCalledWith("Last ball removed.");
+});

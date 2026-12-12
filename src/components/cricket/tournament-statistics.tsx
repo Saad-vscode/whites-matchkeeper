@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ArrowLeft, ChevronRight, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Link } from "@tanstack/react-router";
+import { MatchNavigation } from "./match-navigation";
 import type { tournamentSummary } from "@/lib/cricket/tournament-summary";
 type Summary = ReturnType<typeof tournamentSummary>;
 export function TournamentStatistics({
@@ -94,7 +94,7 @@ export function TournamentStatistics({
                   {summary.uncreditedFielding} fielding event(s) need details before their points can be counted.
                   {summary.fieldingIssues.map((issue, i) => <span key={`${issue.matchId}-${issue.innings}-${issue.ball}-${i}`} className="mt-1 block">
                     {issue.match}, innings {issue.innings}, ball {issue.ball}: {issue.reason}.{" "}
-                    <Link className="font-semibold underline" to="/score/$matchId" params={{ matchId: issue.matchId }}>Open scorer</Link> to complete the record.
+                    <MatchNavigation className="font-semibold underline" score matchId={issue.matchId}>Open scorer</MatchNavigation> to complete the record.
                   </span>)}
                 </p>
               )}
@@ -161,9 +161,8 @@ export function TournamentStatistics({
             {selected === "partnership" &&
               summary.partnerships.map((p, index) => (
                 <li key={p.id} className="p-4 sm:p-5">
-                  <Link
-                    to="/match/$matchId"
-                    params={{ matchId: p.matchId }}
+                  <MatchNavigation
+                    matchId={p.matchId}
                     className="flex items-center gap-3"
                   >
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-50 text-xs font-semibold text-teal-700">
@@ -177,7 +176,7 @@ export function TournamentStatistics({
                     </div>
                     <strong className="text-xl tabular-nums text-teal-800">{p.runs}</strong>
                     <ChevronRight size={16} />
-                  </Link>
+                  </MatchNavigation>
                 </li>
               ))}
           </ol>

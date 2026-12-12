@@ -5,6 +5,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
@@ -79,13 +80,15 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  head: () => ({
+  head: ({ matches }) => ({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { name: "theme-color", content: "#123d2e" },
       { title: "Crease — Live Cricket Scoring" },
       { name: "description", content: "Ball-by-ball cricket scoring with live scoreboards." },
+      ...(matches.some(match => String(match.routeId) === "/mobile")
+        ? [{ name: "crease-mobile-build", content: __CREASE_SHELL_BUILD__ }] : []),
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -95,14 +98,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", href: "/favicon.png", type: "image/png" },
-      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "manifest", href: matches.some(match => String(match.routeId) === "/mobile") ? "/mobile.webmanifest" : "/manifest.webmanifest" },
       { rel: "apple-touch-icon", href: "/icon-192.png" },
+      ...(matches.some(match => String(match.routeId) === "/mobile") ? [] : [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" as const },
       {
         rel: "stylesheet",
         href: "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700;9..144,800&family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;500;600;700&display=swap",
       },
+      ]),
     ],
   }),
   shellComponent: RootShell,
@@ -126,23 +131,25 @@ function RootShell({ children }: { children: ReactNode }) {
 }
 
 function RootComponent() {
+  const mobile = useRouterState({ select: (state) => /^\/mobile\/?$/.test(state.location.pathname) });
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
   useEffect(() => {
-    void registerOfflineWorker().catch(() => undefined);
+    void registerOfflineWorker(mobile).catch(() => undefined);
+    if (mobile) return;
     const { data } = supabase.auth.onAuthStateChange((event) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       router.invalidate();
       if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
     });
     return () => data.subscription.unsubscribe();
-  }, [router, queryClient]);
+  }, [router, queryClient, mobile]);
 
   return (
     <QueryClientProvider client={queryClient}>
       <AppAppearance />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <PlatformConfiguration><Outlet /></PlatformConfiguration>
+      {mobile ? <Outlet /> : <PlatformConfiguration><Outlet /></PlatformConfiguration>}
       <Toaster position="top-center" />
     </QueryClientProvider>
   );

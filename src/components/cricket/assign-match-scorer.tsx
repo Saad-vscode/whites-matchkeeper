@@ -1,3 +1,4 @@
+import { useMobileUi } from "@/lib/mobile/ui-context";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -22,6 +23,7 @@ export function AssignMatchScorer({
   matchName: string;
   disabled: boolean;
 }) {
+  const mobile = useMobileUi();
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,8 +49,7 @@ export function AssignMatchScorer({
         <DialogHeader>
           <DialogTitle>Assign scorer</DialogTitle>
           <DialogDescription>
-            {matchName}. Enter the email of someone who already has an account. Existing scorers
-            keep their access.
+            {matchName}. {mobile ? "Enter a scorer already authorized for offline use on this phone. Assignment does not issue credentials." : "Enter the email of someone who already has an account. Existing scorers keep their access."}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -59,11 +60,14 @@ export function AssignMatchScorer({
             setBusy(true);
             setError("");
             try {
-              const { error: failure } = await supabase.rpc("assign_scorer", {
-                _match: matchId,
-                _email: email.trim().toLowerCase(),
-              });
-              if (failure) throw new Error(failure.message);
+              if (mobile) await mobile.app.assignScorer(matchId, email);
+              else {
+                const { error: failure } = await supabase.rpc("assign_scorer", {
+                  _match: matchId,
+                  _email: email.trim().toLowerCase(),
+                });
+                if (failure) throw new Error(failure.message);
+              }
               await qc.invalidateQueries({ queryKey: ["tournament-permissions"] });
               toast.success("Scorer assigned");
               setOpen(false);

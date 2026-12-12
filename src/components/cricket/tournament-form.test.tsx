@@ -16,6 +16,7 @@ vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: mocks.from } }));
 vi.mock("sonner", () => ({ toast: { error: mocks.error, success: mocks.success } }));
 
+import { MobileUiContext, type MobileUi } from "@/lib/mobile/ui-context";
 import { TournamentForm } from "./tournament-form";
 
 const tournament: Database["public"]["Tables"]["tournaments"]["Row"] = {
@@ -142,5 +143,22 @@ describe("Tournament editing", () => {
       expect(values).not.toHaveProperty(key);
     }
     expect(mocks.error).not.toHaveBeenCalled();
+  });
+
+  it("retains an open Mobile settings draft rather than applying it at a newer revision", () => {
+    const manage = vi.fn();
+    const editor = (revision: number, name: string) => (
+      <MobileUiContext.Provider value={{ app: { manage }, revision } as unknown as MobileUi}>
+        <TournamentForm tournament={{ ...tournament, name }} />
+      </MobileUiContext.Provider>
+    );
+    const view = render(editor(1, "Original"));
+    fireEvent.change(screen.getByDisplayValue("Original"), { target: { value: "Unsaved draft" } });
+    view.rerender(editor(2, "Other connection's name"));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(manage).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue("Unsaved draft")).toBeInTheDocument();
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining("cancel and reopen"));
+    cleanup();
   });
 });

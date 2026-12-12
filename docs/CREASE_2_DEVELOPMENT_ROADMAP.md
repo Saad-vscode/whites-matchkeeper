@@ -1,6 +1,6 @@
 # Crease 2.0 development roadmap
 
-Checkpoint reconciliation: **Phases 1–4 are complete at the approved `d52aeb8` checkpoint on `feature/local-first`.** Phase 2 foundations are checkpointed at `27e3fd1` and Phase 3 protocols at `366893d`. The Phase 4 receipt corrections are included in `d52aeb8`; their 750 application and 24 database tests form the 774-test Phase 5 baseline. Earlier pending-review statements record the status when written, not the current checkpoint. [Phase 5 Mobile IndexedDB](./PHASE_5_INDEXEDDB.md) is implemented for independent architectural and persistence review but not activated in production. Phase 6 has not started.
+Checkpoint reconciliation: **Phases 1–5 are independently approved at `e1b7bf3` on `feature/local-first`.** The Phase 5 baseline is 797 application tests, 24 isolated database tests, 11 native Chrome checks and seven existing TypeScript diagnostics. Earlier pending-review statements are historical. The [Phase 6 Mobile workflow](./PHASE_6_MOBILE.md) runs under isolated test activation; production credential issuance and migration activation remain gated.
 
 Companion: [architecture](./CREASE_2_ARCHITECTURE.md). Evidence: [existing audit](../CREASE_CODEBASE_AUDIT.md). The roadmap preserves existing UI/domain behavior and introduces independently testable adapters. It is not authorization to deploy, install dependencies or apply migrations during this documentation task.
 
@@ -100,7 +100,7 @@ Each numbered phase should be split into pull-request-sized increments. “Rollb
 
 ### Phase 5 — IndexedDB transactional repository
 
-**Status:** one implementation milestone in the existing isolated worktree, awaiting independent architectural and persistence review. See [schema, transaction guarantees, validation and explicitly gated operations](./PHASE_5_INDEXEDDB.md). Production scorer and Supabase compatibility are unchanged. The recovery export is a versioned trusted snapshot; encrypted portable backup and restore remain open.
+**Status:** independently approved at `e1b7bf3`; not activated in production. See [schema, transaction guarantees, validation and explicitly gated operations](./PHASE_5_INDEXEDDB.md). Production scorer and Supabase compatibility are unchanged. The recovery export is a versioned trusted snapshot; encrypted portable backup and restore remain open.
 
 **Scope:** add Mobile storage adapter with raw entities, receipts, revisions, authority, audit/outbox and versioned migrations. Do not yet switch the production scorer. Implement recovery/export and a no-network local commit path.
 
@@ -115,6 +115,8 @@ Each numbered phase should be split into pull-request-sized increments. “Rollb
 **Rollback:** return to Cloud Mode only for a tournament with no new mobile-authoritative writes, or perform explicit export/reconciliation/authority transfer. Retain new store for recovery.
 
 ### Phase 6 — Complete phone-only workflow
+
+**Status:** remediated after the independent NOT APPROVED review, for isolated signed activation; see [coverage, validation and remaining release gates](./PHASE_6_MOBILE.md). Stop for targeted independent re-review. No production activation or Phase 7 work.
 
 **Scope:** opt-in Mobile Mode uses IndexedDB for tournament creation, teams/groups, fixture generation, settings, scoring/undo, playoffs, standings/statistics and awards. No laptop or TV required. Display local-save and pending-cloud status.
 
@@ -164,7 +166,7 @@ Each numbered phase should be split into pull-request-sized increments. “Rollb
 
 ### Phase 10 — Cloud ingestion and publisher
 
-**Scope:** staging receiver with authority enforcement and durable receipts; mobile and desktop publishers with bounded retries/cursors; complete cooperative transfer. Then opt-in cloud authority fences for locally hosted tournaments.
+**Scope:** Move the cloud runtime to independently controlled Supabase infrastructure, replacing the Lovable runtime dependency. Stage an authority-enforcing receiver with durable receipts. Both Mobile and Desktop & TV publish asynchronously using bounded retries, cursors, incremental changes and batches where appropriate. No cloud response is required for authoritative local scoring. Complete cooperative transfer and opt-in authority fencing.
 
 **Existing modules:** [scoring operation contract](../src/lib/cricket/offline.ts), [sync hook](../src/lib/cricket/use-scoring.ts), [Supabase integration](../src/integrations/supabase), [platform permission helpers](../drizzle/migrations/0015_platform_user_management.sql), [tournament management](../drizzle/migrations/0016_platform_tournament_management.sql), [independent match management](../drizzle/migrations/0019_independent_match_management.sql).
 
@@ -176,7 +178,7 @@ Each numbered phase should be split into pull-request-sized increments. “Rollb
 
 ### Phase 11 — Public projections and Redis cache
 
-**Scope:** shared domain projection worker, durable projection jobs, revision-protected Redis writes, compact DTOs, visibility tombstones and bounded warmup. Add read adapter without switching all legacy spectators.
+**Scope:** Use free-tier infrastructure as the primary target. Publish incremental and batched updates where appropriate. Build compact public score projections with durable jobs, revision-protected shared Redis caching, visibility tombstones and bounded warmup. Use configurable request, database-concurrency and bandwidth budgets; coalesce misses and prohibit uncontrolled database fallback during cache or cloud failure. Add a read adapter without switching all legacy spectators.
 
 **Existing modules:** [live reader](../src/lib/cricket/match.ts), [spectator route](../src/routes/match.$matchId.tsx), [spectator stats](../src/components/cricket/spectator-live-stats.tsx), [tournament reader](../src/lib/cricket/use-tournament.ts), [tournament summary](../src/lib/cricket/tournament-summary.ts), [format-aware honors](../src/lib/cricket/honours-matches.ts), [public snapshot SQL](../drizzle/migrations/0022_public_live_match_snapshot.sql).
 
@@ -188,7 +190,7 @@ Each numbered phase should be split into pull-request-sized increments. “Rollb
 
 ### Phase 12 — Spectator admission and delivery
 
-**Scope:** atomic per-tournament leases, rate limiting, Redis admission generation, cache-aware conditional polling and globally accessible Vercel UI. Gate v2 data endpoints; keep legacy tournament behavior until deliberate migration.
+**Scope:** Spectators retrieve published cloud/cache data, never directly from a scorer's device. Use visibility-safe CDN edge caching, adaptive conditional polling, request coalescing, atomic per-tournament admission and rate limiting. Gracefully serve eligible last-known scores with visible source synchronization timestamps or bounded unavailability. Measure admitted spectator capacity against current provider request, connection and bandwidth quotas on the chosen free tiers; configure budgets and publish measured limits, not unlimited-capacity guarantees. Gate v2 endpoints; keep legacy behavior until deliberate migration.
 
 **Existing modules:** [public home](../src/routes/index.tsx), [public tournament listing](../src/components/cricket/public-tournaments.tsx), [public tournament route](../src/routes/t.$tournamentId.tsx), [match route](../src/routes/match.$matchId.tsx), [live reader](../src/lib/cricket/match.ts), [visibility fixes](../drizzle/migrations/0020_tournament_owner_returning_rls.sql), [match visibility](../drizzle/migrations/0021_match_visibility_returning_rls.sql).
 

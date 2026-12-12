@@ -1,7 +1,7 @@
 ﻿import type { OperationName, OperationResults } from "../authority-foundation-contracts";
 import { bowlerEligibility, countsAsWicket, isLastMan } from "../cricket/engine";
 import { battingSide, derive, getLive, teamPlayers } from "../cricket/match-derivation";
-import { resolveDraw } from "../cricket/playoffs";
+import { decideTournament } from "./tournament-domain";
 import { ballTransition, undoTransition, validDeliveryFacts } from "../cricket/scoring-transition";
 import { ScoreHistoryConflict, validateScoreHistory } from "../cricket/scoring-history";
 import { replay } from "../cricket/scoring-replay";
@@ -220,7 +220,7 @@ function decideScore(
   return { operation: command.operation, result: next, changes, changedMatch: row.id };
 }
 
-export function decide(command: Command, rows: RecordRow[], now: string): Decision {
+export function decide(command: Command, rows: RecordRow[], now: string, digest: string, scorerDirectory: Readonly<Record<string, string>>): Decision {
   const matches = recordsOf(rows, "match");
   const deliveries = recordsOf(rows, "delivery").sort(
     (a, b) => a.innings - b.innings || a.seq - b.seq,
@@ -298,36 +298,7 @@ export function decide(command: Command, rows: RecordRow[], now: string): Decisi
         ],
       };
     }
-    case "syncPlayoffs": {
-      const context = command.arguments[0];
-      const playoff = recordsOf(rows, "playoff")[0]?.value ?? null;
-      const stored = {
-        tournament: recordsOf(rows, "tournament")[0]?.value,
-        playoff,
-        teams: recordsOf(rows, "team").map((row) => row.value),
-        groups: recordsOf(rows, "group").map((row) => row.value),
-        matches: matches.map((row) => row.value),
-        deliveries: deliveries.map((row) => ({ ...row.value, match_id: row.matchId })),
-      };
-      // The request's token is not trusted; compare actual facts (including
-      // membership), then evaluate the durable snapshot with the shared resolver.
-      const byId = <T extends { id: string }>(a: T, b: T) => a.id.localeCompare(b.id);
-      for (const key of ["teams", "groups", "matches", "deliveries"] as const) {
-        if (canonical([...stored[key]].sort(byId)) !== canonical([...context[key]].sort(byId)))
-          return "invalid";
-      }
-      if (
-        canonical(stored.tournament) !== canonical(context.tournament) ||
-        canonical(playoff) !== canonical(context.playoff)
-      )
-        return "invalid";
-      if (!playoff?.approved) return "no-change";
-      const states = resolveDraw(playoff.draw, stored.matches, stored.deliveries);
-      return states.some((state) => state.status === "ready" || state.status === "conflict")
-        ? "gated"
-        : "no-change";
-    }
     default:
-      return "gated";
+      return decideTournament(command, rows, now, digest, scorerDirectory);
   }
 }

@@ -1,6 +1,6 @@
 # Phase 5: Mobile IndexedDB repository
 
-**Status:** remediation against `d52aeb8`, awaiting independent re-review. Not approved or activated. Supabase remains the production authority. The Mobile target remains a full tournament on one activated phone without a laptop or required cloud connection.
+**Status:** independently approved at `e1b7bf3`. Not activated in production. Review-stop and test details below are the historical Phase 5 record; see the [Phase 6 integration](./PHASE_6_MOBILE.md) for current workflow coverage. Supabase remains the production authority. The Mobile target remains a full tournament on one activated phone without a laptop or required cloud connection.
 
 ## Acceptance and security
 

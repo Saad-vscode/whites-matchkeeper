@@ -17,6 +17,8 @@ import {
   testSigner,
 } from "../../test/mobile-fixtures";
 import { mobileHarness } from "../../test/mobile-harness";
+import { generateFixtures } from "../cricket/fixture-generator";
+import { makeDraw } from "../cricket/playoffs";
 import { nativeScenarios } from "../../test/mobile-scenarios";
 
 acceptanceConformance(
@@ -217,8 +219,20 @@ describe("mobile persistence scenarios (simulated IndexedDB)", () => {
       });
       expect(await h.inspect()).toEqual(before);
       const forged = structuredClone(command);
+      if ("tournamentId" in forged.arguments[0]) throw new Error("Expected legacy context");
       forged.arguments[0].deliveries = [];
       expect(await h.submit(forged)).toMatchObject({ code: "invalid" });
+      const repo = h.first.repository;
+      const token = await h.sign(command);
+      await repo.enqueue(command, token, true);
+      expect(await repo.retryPendingCommand(command, token)).toMatchObject({ status: "no-change" });
+      expect(await repo.listPendingCommands(uid(1), 10)).toEqual([]);
+      expect(await repo.readIntent(uid(1))).toEqual(command);
+      expect(await repo.recover(command, token)).toBeNull();
+      expect(await repo.retryPendingCommand(command, token)).toMatchObject({ status: "no-change" });
+      expect(await h.inspect()).toEqual(before);
+      await repo.acknowledgeIntent(command);
+      expect(await repo.readIntent(uid(1))).toBeNull();
     } finally {
       h.close();
     }
@@ -667,4 +681,127 @@ describe("Phase 5 remediation", () => {
     }
   });
 
+});
+
+it("advances a cancelled final exactly once with a bounded reference and a history over 1 MiB", async () => {
+  const seed = structuredClone(mobileSeed);
+  seed.tournament.players_per_team = 2;
+  const [first, second] = seed.teams;
+  const final = {
+    ...seed.matches[2]!, team_a_id: first!.id, team_b_id: second!.id,
+    status: "cancelled", toss_winner: null, toss_decision: null, live: null,
+  };
+  const live = seed.matches[0]!;
+  seed.matches = [final, ...Array.from({ length: 20 }, (_, index) => ({
+    ...live, id: uid(100 + index),
+  }))];
+  seed.deliveries = seed.matches.slice(1).flatMap((match, index) =>
+    Array.from({ length: 260 }, (_, n) => ({
+      ...ball, id: uid(1000 + index * 260 + n), match_id: match.id, seq: n + 1,
+      runs_bat: 0, extras: 1, extra_type: "wide" as const,
+    })),
+  );
+  expect(new TextEncoder().encode(JSON.stringify(seed.deliveries)).byteLength).toBeGreaterThan(1048576);
+  seed.playoff = { tournament_id: uid(1), draw: makeDraw([first!.id, second!.id], "single"), approved: true, revision: 1 };
+  const h = await mobileHarness(indexedDB, seed);
+  try {
+    const repo = h.first.repository;
+    const reference: Command<"syncPlayoffs"> = {
+      ...presentation(), operation: "syncPlayoffs", arguments: [{ tournamentId: uid(1), revision: 0 }],
+    };
+    const result = await h.submit(reference);
+    expect(result).toMatchObject({ status: "committed", result: 1 });
+    expect(await h.submit(reference)).toEqual(result);
+    expect(await h.submit({ ...reference, operationId: uid(51) })).toMatchObject({ code: "conflict" });
+    expect(await h.submit({
+      ...reference, operationId: uid(52), expected: { tournament: 1, matches: {} },
+      arguments: [{ tournamentId: uid(1), revision: 1 }],
+    })).toMatchObject({ status: "no-change", result: 0 });
+    const records = (await repo.readTournament(uid(1), await h.sign(reference))).records;
+    const finals = records.filter(row => row.entity === "match" && row.value.name === "Coastal Cup");
+    expect(records).toContainEqual(expect.objectContaining({ id: final.id, value: final }));
+    expect(finals).toHaveLength(1);
+    expect((await h.inspect()).events).toHaveLength(1);
+  } finally {
+    h.close();
+  }
+});
+
+it("clears a committed lost-ack intent under a fresh scorer grant without replay or receipt access", async () => {
+  const h = await mobileHarness();
+  try {
+    const repo = h.first.repository;
+    const command = scoreCommand();
+    const original = await h.sign(command, { permissions: ["score:ball", "readScoreSnapshot"] });
+    await repo.enqueue(command, original, true);
+    h.control.fault = "after-commit";
+    expect(await repo.retryPendingCommand(command, original)).toMatchObject({ status: "indeterminate" });
+    await h.first.administration.revoke("capability", command.capabilityId);
+    await expect(repo.recover(command, original)).rejects.toThrow();
+    await expect(repo.resolveAcceptedScoreIntent(command, original)).rejects.toThrow();
+    const fresh = await h.sign(command, { jti: uid(77), permissions: ["readScoreSnapshot"], matches: [command.arguments[0]] });
+    await expect(repo.recover(command, fresh)).rejects.toThrow();
+    const changed = structuredClone(command);
+    changed.arguments[2].reason = "different original";
+    await expect(repo.resolveAcceptedScoreIntent(changed, fresh)).rejects.toThrow();
+    expect(await repo.readIntent(uid(1))).toEqual(command);
+    const accepted = await h.inspect();
+    await repo.resolveAcceptedScoreIntent(command, fresh);
+    expect(await repo.readIntent(uid(1))).toBeNull();
+    expect(await h.inspect()).toEqual(accepted);
+  } finally {
+    h.close();
+  }
+});
+
+it("protects generated group pairs but accepts ordinary manual-only rematches", async () => {
+  const seed = structuredClone(mobileSeed);
+  seed.matches = [];
+  seed.deliveries = [];
+  seed.tournament.players_per_team = 2;
+  const [a, b] = seed.teams;
+  const group = seed.groups[0]!;
+  const [home, away] = [a!, b!];
+  const draft = {
+    created_by: mobileOwner, tournament_id: uid(1), team_a_id: home.id, team_b_id: away.id,
+    name: seed.tournament.name, team_a: home.name, team_b: away.name,
+    team_a_players: home.players, team_b_players: away.players, overs: seed.tournament.overs,
+    balls_per_over: seed.tournament.balls_per_over, players_per_team: 2,
+    rules: { tournamentStage: { kind: "group", groupId: group.id, title: group.name } },
+    match_date: null, scheduled_time: null, venue: null,
+  };
+  const manual = (operationId: string, revision: number): Command<"createManualFixture"> => ({
+    ...presentation(), operation: "createManualFixture", operationId,
+    expected: { tournament: revision, matches: {} }, arguments: [draft],
+  });
+  const ordinary = await mobileHarness(indexedDB, seed);
+  try {
+    for (const revision of [0, 1]) {
+      const command = manual(uid(520 + revision), revision);
+      const token = await ordinary.sign(command, { permissions: ["createManualFixture"] });
+      const repo = ordinary.first.repository;
+      expect(await repo.commit(await repo.prepare(command, token))).toMatchObject({ status: "committed" });
+    }
+  } finally {
+    ordinary.close();
+  }
+  const protectedPair = await mobileHarness(indexedDB, seed);
+  try {
+    const repo = protectedPair.first.repository;
+    const token = await protectedPair.sign(presentation(), {
+      permissions: ["loadFixtureContext", "saveGeneratedFixtures", "createManualFixture"],
+    });
+    const context = await repo.readFixtureContext(uid(1), group.id, token);
+    const preview = generateFixtures(context, "round_robin", 1);
+    const requestId = uid(530);
+    const command: Command<"saveGeneratedFixtures"> = {
+      ...presentation(), operation: "saveGeneratedFixtures", operationId: requestId,
+      arguments: [context, "round_robin", preview.target, preview.pairs, requestId],
+    };
+    expect(await repo.commit(await repo.prepare(command, token))).toMatchObject({ status: "committed" });
+    expect(await repo.commit(await repo.prepare(manual(uid(531), 1), token))).toMatchObject({ code: "invalid" });
+    expect((await protectedPair.inspect()).events).toHaveLength(1);
+  } finally {
+    protectedPair.close();
+  }
 });

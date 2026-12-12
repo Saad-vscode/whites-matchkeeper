@@ -1,3 +1,4 @@
+import { useMobileUi } from "@/lib/mobile/ui-context";
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -27,18 +28,25 @@ export function Field({ label, children }: { label: string; children: React.Reac
 }
 
 export function TeamEditor({
+  editId,
+  localRevision,
   tournamentId,
   userId,
   team,
   onDone,
   onCancel,
 }: {
+  localRevision?: number | undefined;
   tournamentId: string;
   userId: string;
+  editId?: string | undefined;
   team?: Tables<"tournament_teams"> | undefined;
   onDone: () => Promise<void>;
   onCancel: () => void;
 }) {
+  const mobile = useMobileUi();
+  const [originalId] = useState(editId ?? team?.id);
+  const [baseRevision] = useState(localRevision);
   const [form, setForm] = useState({
     name: team?.name ?? "",
     short: team?.short_name ?? "",
@@ -51,7 +59,7 @@ export function TeamEditor({
   const [playerError, setPlayerError] = useState("");
   const { data: existing = [] } = useQuery({
     queryKey: ["reusable-teams", userId, tournamentId],
-    enabled: !team,
+    enabled: !originalId && !mobile,
     queryFn: async () => {
       const tournaments = await allRows<Tables<"tournaments">>((from, to) =>
         supabase
@@ -82,6 +90,14 @@ export function TeamEditor({
   });
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (originalId && team?.id !== originalId) {
+      toast.error("This team no longer exists. Cancel this edit and refresh the tournament.");
+      return;
+    }
+    if (mobile && originalId && (baseRevision === undefined || baseRevision !== mobile.revision)) {
+      toast.error("This editor is out of date. Copy any unsaved changes, then cancel and reopen to load the latest version.");
+      return;
+    }
     if (busy || processing) return;
     if (!form.name.trim()) return;
     const squad = validatePlayerRows(form.players);
@@ -101,11 +117,18 @@ export function TeamEditor({
         vice_captain: squad.vice_captain,
         logo_url: form.logo || null,
       };
-      const q = team
+      if (mobile) {
+        if (originalId) await mobile.app.manage("updateTeam", [tournamentId, originalId, values], baseRevision!);
+        else await mobile.app.manage("createTeam", [{ ...values, tournament_id: tournamentId }], mobile.revision);
+        toast.success(originalId ? "Team updated" : "Team added");
+        await onDone();
+        return;
+      }
+      const q = originalId
         ? supabase
             .from("tournament_teams")
             .update(values)
-            .eq("id", team.id)
+            .eq("id", originalId)
             .eq("tournament_id", tournamentId)
         : supabase.from("tournament_teams").insert({ ...values, tournament_id: tournamentId });
       const { error } = await q.select("id").single();
@@ -116,7 +139,7 @@ export function TeamEditor({
           );
         throw error;
       }
-      toast.success(team ? "Team updated" : "Team added");
+      toast.success(originalId ? "Team updated" : "Team added");
       await onDone();
     } catch (e) {
       toast.error(errorText(e));
@@ -126,9 +149,9 @@ export function TeamEditor({
   }
   return (
     <form onSubmit={submit} className="tournament-editor space-y-5">
-      <h3 className="text-xl font-bold">{team ? "Edit team & squad" : "Add team"}</h3>
+      <h3 className="text-xl font-bold">{originalId ? "Edit team & squad" : "Add team"}</h3>
       <fieldset disabled={busy} className="space-y-4">
-        {!team && existing.length > 0 && (
+        {!originalId && existing.length > 0 && (
           <Field label="Use a team from another tournament">
             <select
               className={selectClass}
@@ -250,7 +273,7 @@ export function TeamEditor({
             Add Player
           </Button>
         </section>
-        {team && (
+        {originalId && (
           <p className="text-sm text-muted-foreground">
             Squad changes apply to new fixtures. Existing scorecards retain their registered player
             names.
@@ -282,6 +305,7 @@ export function FixtureEditor({
   onDone: () => Promise<void>;
   onCancel: () => void;
 }) {
+  const mobile = useMobileUi();
   const navigate = useNavigate();
   const [kind, setKind] = useState<"group" | "other" | null>(null);
   const [groupId, setGroupId] = useState("");
@@ -329,9 +353,7 @@ export function FixtureEditor({
     const fill = (t: Tables<"tournament_teams">) => t.players.slice(0, tournament.players_per_team);
     setBusy(true);
     try {
-      const { data, error } = await supabase
-        .from("matches")
-        .insert({
+      const input = {
           created_by: userId,
           tournament_id: tournament.id,
           team_a_id: a.id,
@@ -356,9 +378,15 @@ export function FixtureEditor({
           match_date: form.date || null,
           scheduled_time: form.time || null,
           venue: form.venue.trim() || null,
-        })
-        .select("id")
-        .single();
+        };
+      if (mobile) {
+        const { id } = await mobile.app.manage("createManualFixture", [input], mobile.revision);
+        toast.success("Fixture saved on this phone");
+        await onDone();
+        if (start) mobile.openScore(id);
+        return;
+      }
+      const { data, error } = await supabase.from("matches").insert(input).select("id").single();
       if (error) throw error;
       if (form.scorer.trim()) {
         const assigned = await supabase.rpc("assign_scorer", {
@@ -522,13 +550,13 @@ export function FixtureEditor({
         <Field label="Venue (optional)">
           <Input value={form.venue} onChange={(e) => setForm({ ...form, venue: e.target.value })} />
         </Field>
-        <Field label="Scorer email (optional)">
+        {!mobile && <Field label="Scorer email (optional)">
           <Input
             type="email"
             value={form.scorer}
             onChange={(e) => setForm({ ...form, scorer: e.target.value })}
           />
-        </Field>
+        </Field>}
       </fieldset>
       {teams.length < 2 && (
         <p className="text-sm text-muted-foreground">
@@ -552,6 +580,8 @@ export function FixtureEditor({
 }
 
 export function GroupEditor({
+  editId,
+  localRevision,
   tournamentId,
   teams,
   groups,
@@ -559,25 +589,46 @@ export function GroupEditor({
   onDone,
   onCancel,
 }: {
+  localRevision?: number | undefined;
   tournamentId: string;
   teams: Tables<"tournament_teams">[];
   groups: Tables<"tournament_groups">[];
+  editId?: string | undefined;
   group?: Tables<"tournament_groups"> | undefined;
   onDone: () => Promise<void>;
   onCancel: () => void;
 }) {
+  const mobile = useMobileUi();
+  const [originalId] = useState(editId ?? group?.id);
+  const [baseRevision] = useState(localRevision);
   const [name, setName] = useState(group?.name ?? "");
   const [selected, setSelected] = useState<string[]>(group?.team_ids ?? []);
   const [busy, setBusy] = useState(false);
   const assigned = new Set(groups.filter((g) => g.id !== group?.id).flatMap((g) => g.team_ids));
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (originalId && group?.id !== originalId) {
+      toast.error("This group no longer exists. Cancel this edit and refresh the tournament.");
+      return;
+    }
+    if (mobile && originalId && (baseRevision === undefined || baseRevision !== mobile.revision)) {
+      toast.error("This editor is out of date. Copy any unsaved changes, then cancel and reopen to load the latest version.");
+      return;
+    }
     if (busy || !name.trim()) return;
     setBusy(true);
     try {
+      if (mobile) {
+        const values = { name: name.trim(), team_ids: selected };
+        if (originalId) await mobile.app.manage("updateGroup", [tournamentId, originalId, values], baseRevision!);
+        else await mobile.app.manage("createGroup", [{ tournament_id: tournamentId, ...values }], mobile.revision);
+        toast.success("Group saved on this phone");
+        await onDone();
+        return;
+      }
       const { error } = await supabase.rpc("save_tournament_group", {
         _t: tournamentId,
-        _id: group?.id ?? null,
+        _id: originalId ?? null,
         _name: name.trim(),
         _teams: selected,
       });
@@ -592,7 +643,7 @@ export function GroupEditor({
   }
   return (
     <form onSubmit={submit} className="tournament-editor space-y-5">
-      <h3 className="text-xl font-bold">{group ? "Edit group" : "Create group"}</h3>
+      <h3 className="text-xl font-bold">{originalId ? "Edit group" : "Create group"}</h3>
       <fieldset disabled={busy} className="space-y-4">
         <Field label="Group name">
           <Input

@@ -48,7 +48,9 @@ function membership(c: Command, f: PolicyFacts): boolean {
     case "savePlayoffDraw": return draw(c.arguments[1]);
     case "decidePlayoffTie": return team(c.arguments[2]);
     case "syncPlayoffs": {
-      const ctx=c.arguments[0];return ctx.teams.every(t=>t.tournament_id===c.tournamentId && team(t.id)) &&
+      const ctx=c.arguments[0];
+      if ("tournamentId" in ctx) return ctx.tournamentId === c.tournamentId && ctx.revision === c.expected.tournament;
+      return ctx.teams.every(t=>t.tournament_id===c.tournamentId && team(t.id)) &&
         ctx.groups.every(g=>g.tournament_id===c.tournamentId && group(g.id) && g.team_ids.every(team)) &&
         ctx.matches.every(m=>m.tournament_id===c.tournamentId && match(m.id)) && ctx.deliveries.every(d=>match(d.match_id)) &&
         (!ctx.playoff || (ctx.playoff.tournament_id===c.tournamentId && draw(ctx.playoff.draw)));

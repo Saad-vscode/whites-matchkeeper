@@ -40,6 +40,7 @@ import {
   type TransactionWork,
 } from "./database";
 import { decide } from "./domain";
+import { fixtureContext } from "./tournament-domain";
 import {
   readPolicy,
   recordsOf,
@@ -54,12 +55,15 @@ type Security = {
   installationId: string;
   highWater: number;
   pendingOrder?: number;
+  creationSlots?: Record<string, CreationSlot>;
   revokedCapabilities: string[];
   revokedKeys: string[];
 };
+type CreationSlot = { tournamentId: string; actor: string; capabilityId: string; policy: Policy };
 type StoredRevision = { tournamentId: string; id: string; revision: number };
 type DeletedOwner = { tournamentId: string; id: string; owner: string };
 type StoredEvent = { tournamentId: string; sequence: number; event: unknown };
+type TrackedIntent = BoundCommand & { noChange?: true };
 type Pending = { actor: string; tournamentId: string; operationId: string; order: number; bound: BoundCommand };
 type Prepared<K extends OperationName> = { readonly operation: K };
 type Entry = { bound: BoundCommand; evidence: AuthorizationHandle; pendingHead?: true };
@@ -69,6 +73,10 @@ type Scope = {
   authorization: CurrentAuthorization;
   refreshTime: () => void;
   allocatePendingOrder: () => number;
+  genesis?: Policy;
+  creationSlot?: CreationSlot;
+  scorerDirectory: Readonly<Record<string, string>>;
+  limits: Policy["limits"];
 };
 type RecoveryExport = {
   version: 1;
@@ -155,6 +163,7 @@ export async function openMobileRepository(options: HostOptions) {
   }
   // Trusted maintenance only: no key/credential issuance, no authority takeover.
   const administration = {
+    enrollCreationSlot: (slot: CreationSlot) => repository.enrollCreationSlot(slot),
     provision: (seed: MobileSeed) => repository.provision(seed),
     replacePolicy: (id: string, policy: Policy) => repository.replacePolicy(id, policy),
     revoke: (kind: "key" | "capability", id: string) => repository.revoke(kind, id),
@@ -180,6 +189,11 @@ export async function openMobileRepository(options: HostOptions) {
     restoreActorDrafts,
     readSpectator,
     readTournament,
+    readScoreSnapshot,
+    readFixtureContext,
+    readIntent,
+    acknowledgeIntent,
+    resolveAcceptedScoreIntent,
     close,
   } = repository;
   return {
@@ -200,6 +214,11 @@ export async function openMobileRepository(options: HostOptions) {
       restoreActorDrafts,
       readSpectator,
       readTournament,
+      readScoreSnapshot,
+      readFixtureContext,
+      readIntent,
+      acknowledgeIntent,
+      resolveAcceptedScoreIntent,
       close,
     },
     administration,
@@ -243,6 +262,38 @@ class MobileRepository {
       throw new Error("missing or incompatible trusted installation state");
     }
     return value;
+  }
+
+  /** Trusted installation setup only. This reserves one ID; it creates no
+   * tournament/authority and grants no power without the matching signature. */
+  async enrollCreationSlot(input: CreationSlot): Promise<void> {
+    const { tournamentId, actor, capabilityId } = input;
+    const policy = readPolicy(input.policy);
+    if (![tournamentId, actor, capabilityId].every(uuid) || actor !== this.actor ||
+        policy.generation !== 0 || policy.maintenance || !policy.limits || Object.keys(policy.scorers).length ||
+        canonical(policy.activeActors) !== canonical([actor]) ||
+        canonical(policy.offlineActors) !== canonical([actor]))
+      throw new Error("invalid creation slot");
+    await transact(this.db, [stores.security, stores.authorities], "readwrite", tx => {
+      const security = tx.store(stores.security);
+      const prior = security.get(securityKey);
+      const existing = tx.store(stores.authorities).get(tournamentId);
+      const count = tx.store(stores.authorities).count();
+      tx.read([prior, existing, count], () => {
+        if (!prior.result && count.result) throw new Error("missing trusted installation state");
+        const state: Security = prior.result ? this.security(prior.result) : {
+          installationId: this.installationId,
+          highWater: observeOfflineTime(this.now(), 0).nextHighWater,
+          revokedKeys: [], revokedCapabilities: [],
+        };
+        const slots = state.creationSlots ?? {};
+        const slot = { tournamentId, actor, capabilityId, policy };
+        if (existing.result || (slots[tournamentId] && canonical(slots[tournamentId]) !== canonical(slot)))
+          throw new Error("creation slot already reserved or used");
+        security.put({ ...state, creationSlots: { ...slots, [tournamentId]: slot } }, securityKey);
+        tx.result(undefined);
+      });
+    });
   }
 
   async provision(seed: MobileSeed): Promise<void> {
@@ -359,6 +410,7 @@ class MobileRepository {
     sample: (state: Security) => number,
     use: (scope: Scope | null) => void,
     deletedId?: string,
+    creation?: Command<"createTournament">,
   ) {
     const securityStore = tx.store(stores.security);
     const securityRequest = securityStore.get(securityKey);
@@ -373,10 +425,18 @@ class MobileRepository {
       [securityRequest, authorityRequest, policyRequest, records, ...(deleted ? [deleted] : [])],
       () => {
         const security = this.security(securityRequest.result);
-        const authority = authorityRequest.result as AuthorityState | undefined;
-        const policy = policyRequest.result as Policy | undefined;
+        let authority = authorityRequest.result as AuthorityState | undefined;
+        let policy = policyRequest.result as Policy | undefined;
         const rows = records.result as RecordRow[];
         const tournament = recordsOf(rows, "tournament")[0]?.value;
+        const slot = security.creationSlots?.[id];
+        const creationSlot = creation && slot?.actor === this.actor && slot.capabilityId === creation.capabilityId ? slot : undefined;
+        let genesis: Policy | undefined;
+        if (creationSlot && !authority && !policy && !rows.length) {
+          genesis = policy = creationSlot.policy;
+          authority = { tournamentId: id, authority: { hostId: this.installationId, mode: "mobile", epoch: 1 },
+            revision: 0, sequence: 0, status: "active" };
+        }
         const observe = () => {
           const now = sample(security);
           const highWaterTime = security.highWater;
@@ -385,8 +445,12 @@ class MobileRepository {
           return { now, highWaterTime };
         };
         const times = observe();
-        if (times.now > times.highWaterTime || !authority || !policy || !tournament || tournament.id !== id) return use(null);
+        if (times.now > times.highWaterTime || !authority || !policy || (!genesis && tournament?.id !== id)) return use(null);
         const deletedOwner = deleted?.result as DeletedOwner | undefined;
+        const scorerDirectory = Object.fromEntries(Object.entries(policy.scorerDirectory ?? {}).filter(([, subject]) =>
+          policy.activeActors.includes(subject) && policy.offlineActors.includes(subject)));
+        const knownScorers = new Set(Object.values(scorerDirectory));
+        const assignments = recordsOf(rows, "scorerAssignment");
         const authorization: CurrentAuthorization = {
           ...times,
           installationId: this.installationId,
@@ -401,7 +465,7 @@ class MobileRepository {
           facts: {
             actor: this.actor,
             active: policy.activeActors.includes(this.actor),
-            tournament: { id, owner: tournament.created_by, writable: writable(tournament) },
+            tournament: { id, owner: tournament?.created_by ?? this.actor, writable: !tournament || writable(tournament) },
             maintenance: policy.maintenance,
             features: { ...policy.features, offline: policy.offlineActors.includes(this.actor) },
             matches: Object.fromEntries(
@@ -411,7 +475,8 @@ class MobileRepository {
                   tournamentId: value.tournament_id ?? "",
                   owner: value.created_by,
                   writable: writable(value),
-                  scorers: policy.scorers[value.id] ?? [],
+                  scorers: [...(policy.scorers[value.id] ?? []), ...assignments
+                    .filter(row => row.value.matchId === value.id && knownScorers.has(row.value.actor)).map(row => row.value.actor)],
                 },
               ]),
             ),
@@ -433,6 +498,10 @@ class MobileRepository {
           authority,
           rows,
           authorization,
+          scorerDirectory,
+          limits: policy.limits,
+          ...(genesis ? { genesis } : {}),
+          ...(creationSlot ? { creationSlot } : {}),
           refreshTime: () => {
             const updated = observe();
             Object.assign(authorization, updated);
@@ -498,7 +567,10 @@ class MobileRepository {
           const queue = tx.store(stores.pending);
           const pending = queue.get([this.actor, tournamentId, operationId]);
           const head = entry.pendingHead ? queue.index("byOrder").get(prefix([this.actor, tournamentId])) : undefined;
-          tx.read([receipt, pending, ...revisions, ...(head ? [head] : [])], () => {
+          const intentKey = ["intent", this.actor, tournamentId];
+          const journal = tx.store(stores.security);
+          const intent = command.operation === "syncPlayoffs" ? journal.get(intentKey) : undefined;
+          tx.read([receipt, pending, ...revisions, ...(head ? [head] : []), ...(intent ? [intent] : [])], () => {
             this.readScope(
               tx,
               tournamentId,
@@ -509,11 +581,9 @@ class MobileRepository {
                 const currentAuthority =
                   authorization.authorityActive &&
                   sameAuthority(command.authority, authority.authority);
+                const receiptAllowed = () => this.receiptAllowed(scope, command, evidence);
                 if (receipt.result) {
-                  if (
-                    !currentAuthority ||
-                    !this.verifier.revalidateReceipt(evidence, command, authorization)
-                  )
+                  if (!currentAuthority || !receiptAllowed())
                     return tx.result(denied("denied"));
                   const accepted = parseReceipt(receipt.result);
                   return tx.result(
@@ -522,11 +592,14 @@ class MobileRepository {
                       : denied("id-reuse"),
                   );
                 }
-                if (command.operation === "createTournament") return tx.result(denied("gated"));
+                if (command.operation === "createTournament" && !scope.genesis) return tx.result(denied("denied"));
                 // Do not expose revisions or domain validation to unauthorized actors.
                 if (!currentAuthority) return tx.result(denied("authority"));
-                if (!this.verifier.revalidateReceipt(evidence, command, authorization))
+                if (!receiptAllowed())
                   return tx.result(denied("denied"));
+                const tracked = intent?.result as TrackedIntent | undefined;
+                if (tracked?.noChange && tracked.payloadHash === bound.payloadHash)
+                  return tx.result({ status: "no-change", operation: "syncPlayoffs", result: 0 } as Outcome<K>);
                 if (head && head.result?.operationId !== operationId)
                   return tx.result(denied("conflict"));
                 if (
@@ -558,29 +631,63 @@ class MobileRepository {
                   command,
                   rows,
                   new Date(authorization.now * 1000).toISOString(),
+                  bound.payloadHash,
+                  scope.scorerDirectory,
                 );
                 if (decision === "gated" || decision === "invalid")
                   return tx.result(denied(decision));
+                if (!authorization.facts.features.branding && typeof decision === "object" && "changes" in decision &&
+                    decision.changes.some(({ before, after }) => after?.entity === "team" &&
+                      (before?.entity === "team" ? before.value.logo_url !== after.value.logo_url : after.value.logo_url !== null)))
+                  return tx.result(denied("denied"));
+                if (command.operation === "createTournament" && !authorization.facts.features.branding) {
+                  const [v] = command.arguments;
+                  if (v.logo_url !== null || v.primary_color !== "#1f4d3a" || v.accent_color !== "#c8a24a")
+                    return tx.result(denied("denied"));
+                }
                 authorization.facts.argumentsAllowed = true;
                 authorization.facts.validatedCommand = canonical(command);
                 const authorized = () => {
                   scope.refreshTime();
-                  return this.verifier.revalidate(evidence, command, authorization);
+                  return command.operation === "createTournament"
+                    ? !!scope.genesis && this.verifier.revalidateCreation(evidence, command, authorization, false)
+                    : this.verifier.revalidate(evidence, command, authorization);
                 };
                 if (typeof decision === "object" && "conflict" in decision)
-                  return tx.result({ status: "rejected", operation: handle.operation, code: "history-conflict", detail: decision.conflict });
+                  return tx.result(authorized()
+                    ? { status: "rejected", operation: handle.operation, code: "history-conflict", detail: decision.conflict }
+                    : denied("denied"));
                 if (decision === "no-change") {
-                  return tx.result(
-                    authorized()
-                      ? ({
-                          status: "no-change",
-                          operation: "syncPlayoffs",
-                          result: 0,
-                        } as Outcome<K>)
-                      : denied("denied"),
-                  );
+                  if (!authorized()) return tx.result(denied("denied"));
+                  if (pending.result) queue.delete([this.actor, tournamentId, operationId]);
+                  // A no-op has no public protocol receipt; retain its exact
+                  // result until the app observes completion, just like a write.
+                  if (tracked?.payloadHash === bound.payloadHash)
+                    journal.put({ ...bound, noChange: true } satisfies TrackedIntent, intentKey);
+                  return tx.result({ status: "no-change", operation: "syncPlayoffs", result: 0 } as Outcome<K>);
                 }
 
+                const limits = scope.limits;
+                if (limits) {
+                  const additions = (entity: "match" | "team") => decision.changes.filter(c => c.after?.entity === entity && !c.before).length;
+                  const removals = (entity: "match" | "team") => decision.changes.filter(c => c.before?.entity === entity && !c.after).length;
+                  const exceedsCount = (entity: "match" | "team", limit: number | null) => {
+                    const net = additions(entity) - removals(entity);
+                    return limit !== null && net > 0 && recordsOf(rows, entity).length + net > limit;
+                  };
+                  const playersOverLimit = limits.players !== null && decision.changes.some(({ before, after }) => {
+                    if (after?.entity === "team")
+                      return after.value.players.length > limits.players! &&
+                        after.value.players.length > (before?.entity === "team" ? before.value.players.length : 0);
+                    if (after?.entity === "match" || after?.entity === "tournament") {
+                      const prior = before?.entity === "match" || before?.entity === "tournament" ? before.value.players_per_team : 0;
+                      return after.value.players_per_team > limits.players! && after.value.players_per_team > prior;
+                    }
+                    return false;
+                  });
+                  if (exceedsCount("team", limits.teams) || exceedsCount("match", limits.matches) || playersOverLimit)
+                    return tx.result(denied("invalid"));
+                }
                 const next: Revisions = {
                   tournament: nextRevision(expected.tournament),
                   matches: { ...expected.matches },
@@ -589,6 +696,10 @@ class MobileRepository {
                   next.matches[decision.changedMatch] = nextRevision(
                     expected.matches[decision.changedMatch]!,
                   );
+                const deletedMatchIds = new Set(decision.changes
+                  .filter(change => change.before?.entity === "match" && !change.after).map(change => change.before!.id));
+                const changes = [...decision.changes, ...recordsOf(rows, "scorerAssignment")
+                  .filter(row => deletedMatchIds.has(row.value.matchId)).map(before => ({ before, after: null }))];
                 const sequence = nextRevision(authority.sequence);
                 const prospective = {
                   protocolVersion: 1,
@@ -606,7 +717,7 @@ class MobileRepository {
                     revisions: next,
                     result: decision.result,
                   },
-                  changes: decision.changes.map(({ before, after }) => ({
+                  changes: changes.map(({ before, after }) => ({
                     entity: (after ?? before)!.entity,
                     id: (after ?? before)!.id,
                     // Include storage relationship for a delivery; its UUID alone does not name a match.
@@ -622,11 +733,16 @@ class MobileRepository {
                   return tx.result(denied("invalid"));
                 }
                 if (!authorized()) return tx.result(denied("denied"));
-                for (const { before, after } of decision.changes) {
+                for (const { before, after } of changes) {
                   if (after) {
                     const store = tx.store(stores.records);
                     if (before) store.put(after);
-                    else store.add(after);
+                    else {
+                      store.add(after);
+                      if (after.entity === "match") {
+                        tx.store(stores.revisions).add({ tournamentId, id: after.id, revision: 0 } satisfies StoredRevision);
+                      }
+                    }
                   } else if (before) {
                     tx.store(stores.records).delete([before.entity, before.id]);
                     if (before.entity === "match")
@@ -644,11 +760,13 @@ class MobileRepository {
                     revision: next.matches[decision.changedMatch]!,
                   } satisfies StoredRevision);
                 }
-                tx.store(stores.authorities).put({
-                  ...authority,
-                  sequence,
-                  revision: next.tournament,
-                });
+                const nextAuthority = { ...authority, sequence, revision: next.tournament };
+                if (scope.genesis) {
+                  tx.store(stores.authorities).add(nextAuthority);
+                  tx.store(stores.policies).add(scope.genesis, tournamentId);
+                } else {
+                  tx.store(stores.authorities).put(nextAuthority);
+                }
                 tx.store(stores.receipts).add(receiptWire(event.receipt));
                 const storedEvent = {
                   tournamentId,
@@ -662,6 +780,7 @@ class MobileRepository {
                 tx.result(event.receipt as Receipt<K>);
               },
               command.operation === "deleteScheduledFixture" ? command.arguments[0] : undefined,
+              command.operation === "createTournament" ? command : undefined,
             );
           });
         }),
@@ -672,6 +791,13 @@ class MobileRepository {
       return { status: "indeterminate", operation: handle.operation };
     }
   };
+
+  private receiptAllowed(scope: Scope, command: Command, evidence: AuthorizationHandle) {
+    scope.refreshTime();
+    return command.operation === "createTournament"
+      ? !!scope.creationSlot && this.verifier.revalidateCreation(evidence, command, scope.authorization, true)
+      : this.verifier.revalidateReceipt(evidence, command, scope.authorization);
+  }
 
   recover = async <K extends OperationName>(
     input: Command<K>,
@@ -694,7 +820,7 @@ class MobileRepository {
               (scope) => {
                 if (
                   !scope ||
-                  !this.verifier.revalidateReceipt(evidence, command, scope.authorization)
+                  !this.receiptAllowed(scope, command, evidence)
                 )
                   return tx.result("denied" as const);
                 if (!receipt.result) return tx.result(null);
@@ -706,6 +832,7 @@ class MobileRepository {
                 );
               },
               command.operation === "deleteScheduledFixture" ? command.arguments[0] : undefined,
+              command.operation === "createTournament" ? command : undefined,
             );
           });
         },
@@ -715,20 +842,23 @@ class MobileRepository {
     return result;
   };
 
-  enqueue = async (input: Command, credential: unknown): Promise<"queued" | "accepted"> => {
+  enqueue = async (input: Command, credential: unknown, track = false): Promise<"queued" | "accepted"> => {
     const { bound, evidence } = await this.bind(input, credential, "submission");
     const command = bound.command;
     const key = [this.actor, command.tournamentId, command.operationId];
     const status = await this.withClock((sample) =>
-      transact<"denied" | "id-reuse" | "queued" | "accepted">(
+      transact<"denied" | "id-reuse" | "queued" | "accepted" | "blocked">(
         this.db,
         [...scopeStores, stores.pending, stores.receipts, stores.deletedMatches],
         "readwrite",
         (tx) => {
           const pending = tx.store(stores.pending);
           const prior = pending.get(key);
+          const intentKey = ["intent", this.actor, command.tournamentId];
+          const journal = tx.store(stores.security);
+          const intent = track ? journal.get(intentKey) : undefined;
           const receipt = tx.store(stores.receipts).get([command.tournamentId, command.operationId]);
-          tx.read([prior, receipt], () => {
+          tx.read([prior, receipt, ...(intent ? [intent] : [])], () => {
             this.readScope(
               tx,
               command.tournamentId,
@@ -736,21 +866,25 @@ class MobileRepository {
               (scope) => {
                 if (
                   !scope ||
-                  !this.verifier.revalidateReceipt(evidence, command, scope.authorization)
+                  !this.receiptAllowed(scope, command, evidence)
                 )
                   return tx.result("denied");
+                if (intent?.result && (intent.result as BoundCommand).payloadHash !== bound.payloadHash)
+                  return tx.result("blocked");
                 if (receipt.result)
                   return tx.result(
                     parseReceipt(receipt.result).payloadHash === bound.payloadHash
                       ? "accepted"
                       : "id-reuse",
                   );
+                if (command.operation === "createTournament" && !scope.genesis) return tx.result("denied");
                 if (prior.result)
                   return tx.result(
                     (prior.result as Pending).bound.payloadHash === bound.payloadHash
                       ? "queued"
                       : "id-reuse",
                   );
+                if (track) journal.put(bound, intentKey);
                 pending.add({
                   actor: this.actor,
                   tournamentId: command.tournamentId,
@@ -761,13 +895,79 @@ class MobileRepository {
                 tx.result("queued");
               },
               command.operation === "deleteScheduledFixture" ? command.arguments[0] : undefined,
+              command.operation === "createTournament" ? command : undefined,
             );
           });
         },
       ),
     );
+    if (status === "blocked") throw new Error("Resolve the original change in Local recovery before making another.");
     if (status === "denied" || status === "id-reuse") throw new Error(status);
     return status;
+  };
+
+  // The UI intent survives atomic pending removal until the caller observes
+  // acceptance. This closes the restart window after a lost commit response.
+  readIntent = (id: string) =>
+    transact<Command | null>(this.db, [stores.security], "readonly", tx => {
+      const store = tx.store(stores.security);
+      const installed = store.get(securityKey);
+      const intent = store.get(["intent", this.actor, id]);
+      tx.read([installed, intent], () => {
+        this.security(installed.result);
+        tx.result((intent.result as BoundCommand | undefined)?.command ?? null);
+      });
+    });
+
+  acknowledgeIntent = async (input: Command) => {
+    const { command, payloadHash } = await bindCommand(input, this.crypto);
+    if (command.actorSubject !== this.actor || command.installationId !== this.installationId)
+      throw new Error("intent scope denied");
+    await transact(this.db, [stores.security, stores.pending], "readwrite", tx => {
+      const store = tx.store(stores.security);
+      const key = ["intent", this.actor, command.tournamentId];
+      const installed = store.get(securityKey);
+      const intent = store.get(key);
+      const pending = tx.store(stores.pending).get([this.actor, command.tournamentId, command.operationId]);
+      tx.read([installed, intent, pending], () => {
+        this.security(installed.result);
+        if (!pending.result && (intent.result as BoundCommand | undefined)?.payloadHash === payloadHash)
+          store.delete(key);
+        tx.result(undefined);
+      });
+    });
+  };
+
+  /** A fresh scorer grant may acknowledge a known local acceptance, never replay it.
+   * This discloses no receipt payload and does not change accepted records or history. */
+  resolveAcceptedScoreIntent = async (input: Command, credential: unknown): Promise<void> => {
+    const { command, payloadHash } = await bindCommand(input, this.crypto);
+    if (command.operation !== "applyScoreOperation" || command.actorSubject !== this.actor ||
+        command.installationId !== this.installationId) throw new Error("Scoring intent scope denied");
+    const matchId = command.arguments[0];
+    const evidence = await this.verifier.bindScoreSnapshot(matchId, credential);
+    const resolved = await this.withClock(sample =>
+      transact<boolean>(this.db, [...scopeStores, stores.receipts, stores.pending], "readwrite", tx => {
+        const journal = tx.store(stores.security);
+        const key = ["intent", this.actor, command.tournamentId];
+        const intent = journal.get(key);
+        const receipt = tx.store(stores.receipts).get([command.tournamentId, command.operationId]);
+        const pending = tx.store(stores.pending).get([this.actor, command.tournamentId, command.operationId]);
+        tx.read([intent, receipt, pending], () => {
+          this.readScope(tx, command.tournamentId, sample, scope => {
+            scope?.refreshTime();
+            if (!scope || !this.verifier.revalidateScoreSnapshot(evidence, matchId, scope.authorization) ||
+                !sameAuthority(command.authority, scope.authority.authority) || pending.result ||
+                (intent.result as TrackedIntent | undefined)?.payloadHash !== payloadHash ||
+                !receipt.result || parseReceipt(receipt.result).payloadHash !== payloadHash)
+              return tx.result(false);
+            journal.delete(key);
+            tx.result(true);
+          });
+        });
+      }),
+    );
+    if (!resolved) throw new Error("Cannot confirm an accepted score with this local authorization. No change was replayed.");
   };
 
   /** Device-local drafts confer no acceptance rights. A cursor survives discard. */
@@ -810,10 +1010,16 @@ class MobileRepository {
       const drafts = tx.store(stores.pending);
       const key = [this.actor, command.tournamentId, command.operationId];
       const draft = drafts.get(key);
-      tx.read([security, draft], () => {
+      const intentKey = ["intent", this.actor, command.tournamentId];
+      const journal = tx.store(stores.security);
+      const intent = journal.get(intentKey);
+      tx.read([security, draft, intent], () => {
         this.security(security.result);
         const exact = (draft.result as Pending | undefined)?.bound.payloadHash === payloadHash;
-        if (exact) drafts.delete(key);
+        if (exact) {
+          drafts.delete(key);
+          if ((intent.result as BoundCommand | undefined)?.payloadHash === payloadHash) journal.delete(intentKey);
+        }
         tx.result(exact);
       });
     });
@@ -901,7 +1107,7 @@ class MobileRepository {
   }
 
   private async bindPrivateAccess(
-    operation: "readPrivateChanges" | "publishOutbox",
+    operation: "loadFixtureContext" | "readPrivateChanges" | "publishOutbox",
     credential: unknown,
   ) {
     try {
@@ -976,19 +1182,28 @@ class MobileRepository {
     return exported;
   };
 
-  readTournament = async (id: string, credential: unknown) => {
+  readTournament = async (id: string, credential: unknown, checkPending = false) => {
     const evidence = await this.bindPrivateAccess("readPrivateChanges", credential);
     const records = await this.withClock((sample) =>
-      transact<{ records: RecordRow[]; assets: AssetRecord[] } | null>(
-        this.db, [...scopeStores, stores.assets], "readwrite", (tx) => {
+      transact<{ records: RecordRow[]; assets: AssetRecord[]; authority: AuthorityState;
+        features: CurrentAuthorization["facts"]["features"]; scoreIds: string[]; unsettled: boolean } | null>(
+        this.db, [...scopeStores, stores.assets, ...(checkPending ? [stores.pending] : [])], "readwrite", (tx) => {
           this.readScope(tx, id, sample, (scope) => {
             if (!scope || !this.verifier.revalidateAccess(evidence, "readPrivateChanges", scope.authorization))
               return tx.result(null);
             const assets = tx.store(stores.assets).getAll(prefix([id]));
-            tx.read([assets], () => {
+            const drafts = checkPending ? tx.store(stores.pending).getAllKeys() : undefined;
+            const intents = checkPending ? tx.store(stores.security).getAllKeys(prefix(["intent"])) : undefined;
+            tx.read([assets, ...(drafts && intents ? [drafts, intents] : [])], () => {
               scope.refreshTime();
+              const unsettled = (drafts?.result.some(key => Array.isArray(key) && key[1] === id) ?? false) ||
+                (intents?.result.some(key => Array.isArray(key) && key[2] === id) ?? false);
               tx.result(this.verifier.revalidateAccess(evidence, "readPrivateChanges", scope.authorization)
-                ? { records: scope.rows, assets: assets.result as AssetRecord[] }
+                ? { records: scope.rows, assets: assets.result as AssetRecord[], authority: scope.authority, unsettled,
+                    features: scope.authorization.facts.features,
+                    scoreIds: Object.entries(scope.authorization.facts.matches)
+                      .filter(([, m]) => m.writable && (m.owner === this.actor || m.scorers.includes(this.actor)))
+                      .map(([id]) => id) }
                 : null);
             });
           });
@@ -997,6 +1212,48 @@ class MobileRepository {
     );
     if (!records) throw new Error("access denied");
     return records;
+  };
+
+  readFixtureContext = async (id: string, groupId: string, credential: unknown) => {
+    const evidence = await this.bindPrivateAccess("loadFixtureContext", credential);
+    const result = await this.withClock(sample =>
+      transact<ReturnType<typeof fixtureContext>>(this.db, scopeStores, "readwrite", tx => {
+        this.readScope(tx, id, sample, scope => {
+          scope?.refreshTime();
+          tx.result(scope && this.verifier.revalidateAccess(evidence, "loadFixtureContext", scope.authorization)
+            ? fixtureContext(scope.rows, groupId, scope.authority.revision)
+            : null);
+        });
+      }));
+    if (!result) throw new Error("Fixture context unavailable");
+    return result;
+  };
+
+  readScoreSnapshot = async (id: string, matchId: string, credential: unknown) => {
+    let evidence: AuthorizationHandle;
+    try {
+      evidence = await this.verifier.bindScoreSnapshot(matchId, credential);
+    } catch (error) {
+      await this.updateSecurity(state => { state.highWater = observeOfflineTime(this.now(), state.highWater).nextHighWater; });
+      throw error;
+    }
+    const result = await this.withClock(sample =>
+      transact<{ snapshot: import("../cricket/scoring-types").ScoreSnapshot; authority: AuthorityState;
+        award: RecordRow<"award">["value"] | null; features: CurrentAuthorization["facts"]["features"] } | null>(this.db, scopeStores, "readwrite", tx => {
+        this.readScope(tx, id, sample, scope => {
+          scope?.refreshTime();
+          if (!scope || !this.verifier.revalidateScoreSnapshot(evidence, matchId, scope.authorization))
+            return tx.result(null);
+          const match = recordsOf(scope.rows, "match").find(row => row.id === matchId)!.value;
+          const deliveries = recordsOf(scope.rows, "delivery").filter(row => row.matchId === matchId)
+            .sort((a, b) => a.innings - b.innings || a.seq - b.seq).map(row => row.value);
+          const award = recordsOf(scope.rows, "award").find(row => row.id === matchId)?.value;
+          tx.result({ authority: scope.authority, snapshot: { match, deliveries }, features: scope.authorization.facts.features,
+            award: match.status === "completed" && award?.score_revision === match.score_revision ? award : null });
+        });
+      }));
+    if (!result) throw new Error("Score snapshot access denied");
+    return result;
   };
 
   private async assetRecord(tournamentId: string, id: string, mediaType: string, data: string): Promise<AssetRecord> {
@@ -1222,7 +1479,16 @@ class MobileRepository {
       row.id !== id || typeof row.value.playing !== "boolean" || !Number.isInteger(row.value.seconds) ||
       row.value.seconds < 5 || row.value.seconds > 10))
       throw new Error("invalid checkpoint presentation");
-    rows.push(...presentation);
+    const awards = recordsOf(snapshot.records, "award");
+    if (awards.some(row => !recordsOf(rows, "match").some(match =>
+      match.id === row.id && row.value.score_revision <= match.value.score_revision) ||
+      !revision(row.value.score_revision) || !Number.isFinite(Date.parse(row.value.published_at))))
+      throw new Error("invalid checkpoint award");
+    const assignments = recordsOf(snapshot.records, "scorerAssignment");
+    if (assignments.some(row => !uuid(row.id) || !uuid(row.value.actor) ||
+        !recordsOf(rows, "match").some(match => match.id === row.value.matchId)))
+      throw new Error("invalid checkpoint scorer assignment");
+    rows.push(...presentation, ...awards, ...assignments);
     const byKey = new Map(rows.map((row) => [rowKey(row), row]));
     if (byKey.size !== snapshot.records.length || snapshot.records.some((row) =>
       row.tournamentId !== id || !byKey.has(rowKey(row)) || canonical(row) !== canonical(byKey.get(rowKey(row)))))

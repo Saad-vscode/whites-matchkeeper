@@ -1,3 +1,4 @@
+import { useMobileUi } from "@/lib/mobile/ui-context";
 import { useFeatureAccess } from "@/lib/feature-access";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -10,13 +11,16 @@ import type { Delivery } from "@/lib/cricket/engine";
 export function MatchAward({ match, deliveries, canPublish = false, blocked = false, tv = false }: {
   match: MatchRow; deliveries: Delivery[]; canPublish?: boolean; blocked?: boolean; tv?: boolean;
 }) {
+  const mobile = useMobileUi();
+  const app = mobile?.app;
   const { allows } = useFeatureAccess({ match: match.id });
   const cache = useQueryClient();
-  const key = ["match-award", match.id, match.score_revision];
+  const key = app ? ["match-award", match.id, match.score_revision, "mobile"] : ["match-award", match.id, match.score_revision];
   const publication = useQuery({
     queryKey: key,
     enabled: match.status === "completed",
     queryFn: async () => {
+      if (app) return (await app.readScore(match.id)).award;
       const { data, error } = await supabase.rpc("read_match_award", { _match: match.id });
       if (error) throw error;
       return data;
@@ -25,13 +29,13 @@ export function MatchAward({ match, deliveries, canPublish = false, blocked = fa
     retry: false,
   });
   useEffect(() => {
-    if (match.status !== "completed") return;
+    if (app || match.status !== "completed") return;
     const channel = supabase.channel("award-" + match.id + "-" + Math.random())
       .on("postgres_changes", { event: "*", schema: "public", table: "match_award_publications", filter: "match_id=eq." + match.id },
         () => { void cache.invalidateQueries({ queryKey: ["match-award", match.id] }); })
       .subscribe();
     return () => { void supabase.removeChannel(channel); };
-  }, [cache, match.id, match.status]);
+  }, [cache, match.id, match.status, app]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const published = !!publication.data && typeof publication.data === "object" && !Array.isArray(publication.data) &&
@@ -45,8 +49,11 @@ export function MatchAward({ match, deliveries, canPublish = false, blocked = fa
       const result = calculateMatchAward(match, deliveries);
       if (!result.winners.length) throw new Error("No performance data is available for this match.");
       if (result.uncreditedFielding) throw new Error("Some dismissals lack fielding credits. Complete those records before publishing Man of the Match.");
-      const { error: issue } = await supabase.rpc("publish_match_award", { _match: match.id, _expected: match.score_revision });
-      if (issue) throw issue;
+      if (mobile) await mobile.app.score("publishMatchAward", [match.id, match.score_revision], mobile.revision, match);
+      else {
+        const { error: issue } = await supabase.rpc("publish_match_award", { _match: match.id, _expected: match.score_revision });
+        if (issue) throw issue;
+      }
       await cache.invalidateQueries({ queryKey: ["match-award", match.id] });
     } catch (e) {
       const message = (e as { message?: string }).message ?? "Could not publish award.";
@@ -60,8 +67,8 @@ export function MatchAward({ match, deliveries, canPublish = false, blocked = fa
       <p className="text-xl font-bold">{award.winners.map(p => p.name + " (" + p.team + ")").join(" & ")}</p>
     </div>}
     {canPublish && <div className="mt-3 space-y-2">
-      <Button disabled={busy || blocked} onClick={() => void publish()}>{busy ? "Calculating…" : published ? "Recalculate Man of the Match" : "Calculate & publish Man of the Match"}</Button>
-      {blocked && <p className="text-sm text-muted-foreground">Sync pending scoring changes before calculating.</p>}
+      <Button disabled={busy || blocked} onClick={() => void publish()}>{busy ? "Calculating…" : published ? "Recalculate Man of the Match" : mobile ? "Save Man of the Match on this phone" : "Calculate & publish Man of the Match"}</Button>
+      {blocked && <p className="text-sm text-muted-foreground">{mobile ? "Resolve pending local scoring changes before calculating." : "Sync pending scoring changes before calculating."}</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </div>}
   </section>;

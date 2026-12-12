@@ -1,4 +1,5 @@
-﻿import { useEffect, useRef, useState } from "react";
+﻿import { useMobileUi } from "@/lib/mobile/ui-context";
+import { useEffect, useRef, useState } from "react";
 import type { Tables } from "@/integrations/supabase/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +29,7 @@ export function SmartFixtureGenerator({
   onDone: () => Promise<void>;
   onCancel: () => void;
 }) {
+  const mobile = useMobileUi();
   const [groupId, setGroupId] = useState("");
   const [mode, setMode] = useState<ScheduleMode>("round_robin");
   const [target, setTarget] = useState("1");
@@ -38,7 +40,9 @@ export function SmartFixtureGenerator({
   const worker = useRef<Worker | null>(null);
   const sequence = useRef(0);
   const saveLock = useRef(false);
-  const snapshot = JSON.stringify([
+  // Cloud has no atomic page revision. Mobile previews are bound to the
+  // repository revision; a lagging page refresh must not cancel a newer preview.
+  const snapshot = mobile ? null : JSON.stringify([
     tournament,
     teams,
     groups,
@@ -46,7 +50,7 @@ export function SmartFixtureGenerator({
   ]);
   const previous = useRef(snapshot);
   useEffect(() => {
-    if (previous.current !== snapshot) {
+    if (snapshot !== null && previous.current !== snapshot) {
       previous.current = snapshot;
       sequence.current++;
       worker.current?.terminate();
@@ -89,7 +93,7 @@ export function SmartFixtureGenerator({
     setError("");
     setPreview(null);
     try {
-      const context = await loadFixtureContext(tournament.id, groupId);
+      const context = await (mobile ? mobile.app.loadFixtureContext(tournament.id, groupId) : loadFixtureContext(tournament.id, groupId));
       if (turn !== sequence.current) return;
       const w = new Worker(
         new URL("../../lib/cricket/fixture-generator.worker.ts", import.meta.url),
@@ -125,7 +129,11 @@ export function SmartFixtureGenerator({
     setSaving(true);
     setError("");
     try {
-      const ids = await saveGeneratedFixtures(
+      const ids = mobile
+        ? await mobile.app.manage("saveGeneratedFixtures", [
+          preview.context, preview.mode, preview.result.target, preview.result.pairs, preview.requestId,
+        ], Number(preview.context.token), undefined, preview.requestId)
+        : await saveGeneratedFixtures(
         preview.context,
         preview.mode,
         preview.result.target,
